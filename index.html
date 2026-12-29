@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Peão Fraco — bata o olho na posição e clique na peça fraca.">
+  <title>Peão Fraco</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">♟</span>
+      <div class="brand-text">
+        <h1>Peão Fraco</h1>
+        <p class="tagline">Bata o olho. Ache a peça fraca.</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="rating" title="Rating local provisório, calculado só neste aparelho">
+        <span class="rating-label">Rating local (provisório):</span>
+        <span id="ratingValue">—</span>
+      </div>
+      <button id="btnSound" type="button" aria-label="Ligar ou desligar o som" title="Som">Som</button>
+      <button id="btnYouAreThis" type="button" aria-pressed="false" title="Marca as suas peças com o selo VOCÊ e moldura tracejada">EU SOU ESSE</button>
+      <button id="btnContrast" type="button" aria-pressed="false" title="Alto contraste: casas preto e branco com padrão e letra nas peças">Contraste alto</button>
+      <button id="btnHelp" type="button" aria-label="Abrir ajuda" title="Ajuda">?</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div class="side-column">
+      <nav class="mode-tabs" aria-label="Modo de jogo">
+        <button id="tabDaily" type="button" class="active" aria-selected="true">Diário</button>
+        <button id="tabCycle" type="button" aria-selected="false">Ciclo</button>
+      </nav>
+
+      <section id="panelDaily" class="panel active" aria-label="Desafio diário">
+        <h2>Desafio do dia</h2>
+        <p id="dailyDate" class="panel-lead"></p>
+        <label class="field-label" for="dailyArchive">Dias anteriores</label>
+        <select id="dailyArchive"></select>
+        <button id="btnStartDaily" type="button" class="btn-primary">Começar o diário</button>
+        <p id="dailyStatus" class="panel-status"></p>
+      </section>
+
+      <section id="panelCycle" class="panel" aria-label="Modo ciclo" hidden>
+        <h2>Ciclo</h2>
+        <p id="cycleInfo" class="panel-lead">Um conjunto representativo de 30 posições para medir seu olho: as mesmas 30 a cada ciclo, embaralhadas em ordem nova — decorar a sequência não ajuda. Errou, vê a explicação e segue.</p>
+        <button id="btnStartCycle" type="button" class="btn-primary">Começar o ciclo</button>
+        <canvas id="cycleChart" width="520" height="160" aria-label="Gráfico do seu desempenho no ciclo"></canvas>
+        <h3 class="panel-subtitle">Histórico</h3>
+        <ul id="cycleHistory" class="history-list"></ul>
+      </section>
+
+      <aside class="hud" aria-label="Placar da partida">
+        <div class="hud-stat hud-stat-wide">
+          <span class="hud-label">Modo</span>
+          <strong id="hudMode">—</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">Progresso</span>
+          <strong id="hudProgress">—</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">Tempo</span>
+          <strong id="hudTimer">—</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">Pontos</span>
+          <strong id="hudScore">—</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">Sequência</span>
+          <strong id="hudStreak">—</strong>
+        </div>
+      </aside>
+
+      <section id="achievements" class="panel" aria-label="Conquistas">
+        <h2>Conquistas</h2>
+        <ul id="achievementList" class="achievement-list"></ul>
+      </section>
+    </div>
+
+    <section class="board-column" aria-label="Tabuleiro">
+      <div id="boardWrap">
+        <div id="board" role="grid" aria-label="Tabuleiro de xadrez: clique na peça fraca"></div>
+        <p id="boardCaption"></p>
+      </div>
+
+      <p id="message" aria-live="polite"></p>
+      <p id="explanation"></p>
+
+      <section id="resultPanel" class="panel result-panel" aria-label="Resultado" hidden>
+        <h2>Resultado</h2>
+        <pre id="resultText"></pre>
+        <div class="result-actions">
+          <button id="btnCopyResult" type="button" class="btn-primary">Copiar resultado</button>
+          <button id="btnAgain" type="button">Jogar de novo</button>
+        </div>
+      </section>
+
+      <p class="keyboard-hint">
+        <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> movem o cursor ·
+        <kbd>Enter</kbd> confirma · ou clique direto na peça
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <span>Peão Fraco — treino de olho para peça fraca.</span>
+    <a id="feedbackLink" href="#">Enviar feedback</a>
+  </footer>
+
+  <div id="tutorial" class="tutorial-overlay" role="dialog" aria-modal="false" aria-labelledby="tutorialTitle" hidden>
+    <div class="tutorial-card">
+      <span class="tutorial-mark" aria-hidden="true">♟</span>
+      <h2 id="tutorialTitle">Como joga</h2>
+      <ol class="tutorial-steps">
+        <li><strong>Olho primeiro.</strong> Bata o olho na posição e procure a peça fraca: sem defesa, presa ou sobrecarregada.</li>
+        <li><strong>Cuidado com a isca defendida.</strong> Peça atacada nem sempre está fraca — se alguém defende, pode ser isca. Confira quem defende antes de clicar.</li>
+        <li><strong>No seu ritmo.</strong> Clique na peça ou use as setas e <kbd>Enter</kbd>. O rating conta seus acertos, não o relógio: um lance de cada vez, sem pressa.</li>
+      </ol>
+      <button id="btnTutorialStart" type="button" class="btn-primary">Jogar o tutorial</button>
+    </div>
+  </div>
+
+  <script src="js/positions.js"></script>
+  <script src="js/pieces.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

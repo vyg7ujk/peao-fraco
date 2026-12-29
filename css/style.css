@@ -1,0 +1,1410 @@
+/* ============================================================
+   Peão Fraco — clube de xadrez à noite: verde-feltro, madeira
+   escura e latão. PC primeiro; celular como bônus.
+   Nunca depender só de cor: padrão nas casas, letra nas peças,
+   ícones ✓ / ✕ / ! nos estados.
+   ============================================================ */
+
+:root {
+  --bg: #101613;
+  --bg-deep: #0a0e0c;
+  --surface: #182019;
+  --surface-2: #1f2a20;
+  --surface-3: #27352a;
+  --ink: #ece5d3;
+  --ink-soft: #c9c2ab;
+  --muted: #97917c;
+  --brass: #c9a45c;
+  --brass-bright: #e6c87e;
+  --brass-deep: #8f7238;
+  --felt: #2e4a38;
+  --line: #33402f;
+  --good: #7fb069;
+  --good-deep: #3d6b35;
+  --bad: #d1604d;
+  --bad-deep: #7c3325;
+  --focus: #ffd97a;
+
+  /* Casas: marfim quente x verde-feltro */
+  --sq-light: #e9dcbc;
+  --sq-light-2: #dfcfa6;
+  --sq-dark: #5d7a5e;
+  --sq-dark-2: #4c684e;
+
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow-panel: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(236, 229, 211, 0.06);
+  --shadow-board: 0 24px 60px rgba(0, 0, 0, 0.65), 0 4px 14px rgba(0, 0, 0, 0.5);
+
+  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-ui: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  background:
+    radial-gradient(1100px 520px at 50% -8%, rgba(201, 164, 92, 0.13), transparent 62%),
+    radial-gradient(900px 700px at 88% 110%, rgba(46, 74, 56, 0.5), transparent 65%),
+    linear-gradient(180deg, #131a15 0%, var(--bg) 42%, var(--bg-deep) 100%);
+  background-attachment: fixed;
+}
+
+::selection {
+  background: var(--brass);
+  color: #1c1608;
+}
+
+/* ---------- Foco visível forte (teclado é cidadão de primeira) ---------- */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ============================================================
+   Topbar
+   ============================================================ */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 18px 28px 6px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  font-size: 32px;
+  line-height: 1;
+  color: var(--brass-bright);
+  background:
+    radial-gradient(circle at 32% 28%, rgba(230, 200, 126, 0.28), transparent 60%),
+    linear-gradient(150deg, var(--surface-3), var(--surface));
+  border: 1px solid var(--brass-deep);
+  border-radius: 50%;
+  box-shadow: var(--shadow-panel);
+}
+
+.brand-text h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.4vw, 38px);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.05;
+  color: var(--ink);
+}
+
+.tagline {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rating {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 16px;
+  background: linear-gradient(160deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: var(--shadow-panel);
+}
+
+.rating-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+#ratingValue {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--brass-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Botões (base) ---------- */
+button {
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+  background: linear-gradient(165deg, var(--surface-3), var(--surface-2));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 9px 16px;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+button:hover {
+  border-color: var(--brass-deep);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-primary {
+  color: #221a08;
+  background: linear-gradient(165deg, var(--brass-bright), var(--brass) 55%, #b18e47);
+  border-color: var(--brass-deep);
+  box-shadow: 0 6px 18px rgba(201, 164, 92, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.btn-primary:hover {
+  border-color: var(--brass-bright);
+  box-shadow: 0 8px 22px rgba(201, 164, 92, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+#btnSound,
+#btnHelp {
+  min-width: 44px;
+  padding: 9px 12px;
+}
+
+#btnHelp {
+  font-family: var(--font-display);
+  font-size: 17px;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+/* Dois interruptores distintos: "EU SOU ESSE" marca as suas peças
+   (moldura tracejada, igual à do tabuleiro); "Contraste alto" troca
+   o tema. Ligado = ✓ + moldura reforçada, nunca só cor. */
+#btnYouAreThis {
+  letter-spacing: 0.05em;
+  border: 2px dashed var(--brass);
+}
+
+#btnContrast {
+  letter-spacing: 0.02em;
+  border: 2px solid var(--line);
+}
+
+#btnYouAreThis[aria-pressed="true"]::before,
+#btnContrast[aria-pressed="true"]::before {
+  content: "✓ ";
+  font-weight: 900;
+}
+
+#btnYouAreThis[aria-pressed="true"] {
+  color: #221a08;
+  background: linear-gradient(165deg, var(--brass-bright), var(--brass));
+  border: 2px dashed #221a08;
+  box-shadow: 0 0 0 2px var(--brass-bright);
+}
+
+#btnContrast[aria-pressed="true"] {
+  color: #000;
+  background: #fff;
+  border: 2px solid #000;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+/* ============================================================
+   Layout — PC: coluna de controle + tabuleiro grande
+   ============================================================ */
+.layout {
+  display: grid;
+  /* Coluna do tabuleiro = moldura inteira (border-box): #board
+     (640–720px) + 2×16px de padding + 2×1px de borda da moldura
+     = 674–754px. O tabuleiro em si, nunca a moldura, é quem
+     fica ≥640px no PC. */
+  grid-template-columns: minmax(300px, 340px) minmax(674px, 754px);
+  gap: 24px;
+  justify-content: center;
+  align-items: start;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 16px 24px 8px;
+}
+
+.side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+/* ---------- Abas de modo ---------- */
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.mode-tabs button {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  padding: 10px 12px;
+  letter-spacing: 0.03em;
+}
+
+.mode-tabs button:hover {
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.mode-tabs button.active,
+.mode-tabs button[aria-selected="true"] {
+  color: #221a08;
+  background: linear-gradient(165deg, var(--brass-bright), var(--brass));
+  border-color: var(--brass-deep);
+  box-shadow: 0 4px 14px rgba(201, 164, 92, 0.3);
+}
+
+/* ---------- Painéis ---------- */
+.panel {
+  background: linear-gradient(165deg, var(--surface-2), var(--surface) 70%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+  padding: 18px 20px;
+  animation: panel-in 0.35s ease both;
+}
+
+/* Painel da aba ativa (JS alterna .active junto do hidden):
+   moldura de latão + faixa superior, além de ser o visível. */
+.panel.active {
+  border-color: var(--brass-deep);
+  box-shadow: var(--shadow-panel), inset 0 3px 0 var(--brass);
+}
+
+.panel h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.panel-subtitle {
+  margin: 16px 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.panel-lead {
+  margin: 0 0 14px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.panel-lead:empty {
+  display: none;
+}
+
+.panel-status {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.panel-status:empty {
+  display: none;
+}
+
+.field-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+select {
+  width: 100%;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+
+select:hover {
+  border-color: var(--brass-deep);
+}
+
+#btnStartDaily,
+#btnStartCycle {
+  width: 100%;
+  padding: 13px 16px;
+  font-size: 16px;
+}
+
+#cycleChart {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  margin-top: 16px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.history-list,
+.achievement-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.history-list li,
+.achievement-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 2px;
+  border-bottom: 1px solid rgba(51, 64, 47, 0.6);
+  color: var(--ink-soft);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-list li:last-child,
+.achievement-list li:last-child {
+  border-bottom: none;
+}
+
+.history-list li::before {
+  content: "♟";
+  color: var(--brass);
+  font-size: 13px;
+}
+
+/* Histórico do ciclo: entrada comum x recorde atual — o recorde
+   ganha ★, negrito, fundo e moldura dupla (nunca só cor). O texto
+   do JS já diz "★ recorde atual" / "✓ tempo válido" / "✕ não vale". */
+.cycle-entry {
+  border-left: 3px solid transparent;
+  padding-left: 8px;
+}
+
+.cycle-entry.record {
+  font-weight: 700;
+  color: var(--ink);
+  background: rgba(201, 164, 92, 0.14);
+  border: 1px solid var(--brass-deep);
+  border-left: 4px double var(--brass-bright);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  margin: 4px 0;
+}
+
+.cycle-entry.record::before {
+  content: "★";
+  color: var(--brass-bright);
+  font-size: 15px;
+}
+
+/* Conquistas: desbloqueada = faixa cheia + fundo + negrito;
+   bloqueada = faixa tracejada + texto apagado. O ✓/🔒 e o
+   "(desbloqueada)/(bloqueada)" vêm no texto do JS. */
+.achievement {
+  border-left: 3px solid transparent;
+  padding-left: 8px;
+}
+
+.achievement.unlocked {
+  font-weight: 600;
+  color: var(--ink);
+  background: rgba(201, 164, 92, 0.1);
+  border-left: 4px solid var(--brass);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.achievement.locked {
+  color: var(--muted);
+  opacity: 0.65;
+  border-left: 3px dashed var(--muted);
+}
+
+.achievement-list:empty::after,
+.history-list:empty::after {
+  content: "Nada por aqui ainda — jogue uma partida.";
+  display: block;
+  padding: 6px 2px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* ---------- HUD ---------- */
+.hud {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.hud-stat {
+  background: linear-gradient(165deg, var(--surface-2), var(--surface) 75%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+  padding: 12px 16px;
+}
+
+.hud-stat-wide {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hud-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.hud-stat strong {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-stat-wide strong {
+  margin-top: 0;
+  font-size: 20px;
+  color: var(--brass-bright);
+  text-align: right;
+}
+
+#hudTimer {
+  font-family: var(--font-mono);
+  font-size: 24px;
+}
+
+/* ============================================================
+   Tabuleiro — o mecanismo, grande e visível ao abrir
+   ============================================================ */
+#boardWrap {
+  width: min(754px, 100%);
+  padding: 16px;
+  background:
+    linear-gradient(145deg, rgba(230, 200, 126, 0.14), transparent 42%),
+    repeating-linear-gradient(93deg, #3a2b1c 0 46px, #34271a 46px 92px, #3d2e1f 92px 138px),
+    #382a1c;
+  border: 1px solid #57432a;
+  border-radius: 18px;
+  box-shadow: var(--shadow-board), inset 0 1px 0 rgba(236, 229, 211, 0.14), inset 0 0 0 6px rgba(0, 0, 0, 0.22);
+  animation: board-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
+}
+
+#board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.45), 0 2px 10px rgba(0, 0, 0, 0.45);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.square {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  font: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.13s ease, filter 0.13s ease;
+}
+
+/* Casas com padrão sutil além da cor:
+   claras = pontinhos; escuras = listras diagonais finas. */
+.square.light {
+  background-color: var(--sq-light);
+  background-image:
+    radial-gradient(rgba(122, 96, 48, 0.16) 1.4px, transparent 1.5px),
+    linear-gradient(145deg, var(--sq-light), var(--sq-light-2));
+  background-size: 13px 13px, 100% 100%;
+}
+
+.square.dark {
+  background-color: var(--sq-dark);
+  background-image:
+    repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.1) 0 5px, transparent 5px 11px),
+    linear-gradient(145deg, var(--sq-dark), var(--sq-dark-2));
+}
+
+.square:hover {
+  filter: brightness(1.09);
+  box-shadow: inset 0 0 0 3px rgba(255, 217, 122, 0.75);
+  z-index: 2;
+}
+
+/* Coordenada discreta no canto (data-sq) — ajuda a falar da casa */
+.square::after {
+  content: attr(data-sq);
+  position: absolute;
+  left: 4px;
+  bottom: 2px;
+  font-size: clamp(9px, 1.3vw, 11.5px);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.square.light::after {
+  color: #6b5836;
+}
+
+.square.dark::after {
+  color: #e9dcbc;
+}
+
+/* Peça: o JS injeta <span class="piece"><svg/></span>. O wrapper tem
+   tamanho próprio (86% da casa, centralizado pela grade da casa) para
+   o SVG nunca depender de tamanho intrínseco. */
+.piece {
+  position: relative;
+  display: block;
+  width: 86%;
+  height: 86%;
+  margin: auto;
+  pointer-events: none;
+}
+
+.piece svg,
+.square > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.4));
+  animation: piece-in 0.32s ease both;
+}
+
+.square > svg {
+  width: 86%;
+  height: 86%;
+}
+
+/* "EU SOU ESSE": suas peças ganham selo de texto VOCÊ (canto superior
+   esquerdo) + moldura tracejada por fora e linha dupla por dentro.
+   Nunca só cor. A classe vive só no wrapper da peça (.piece). */
+.piece.you-are-this {
+  outline: 3px dashed var(--brass-bright);
+  outline-offset: 1px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px rgba(28, 22, 8, 0.85), inset 0 0 0 4px var(--brass);
+}
+
+.piece.you-are-this::after {
+  content: "VOCÊ";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  z-index: 6;
+  padding: 2px 6px;
+  font-size: clamp(9px, 1.4vw, 11px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: #221a08;
+  background: var(--brass-bright);
+  border: 2px dashed #221a08;
+  border-radius: 999px;
+  opacity: 1;
+  pointer-events: none;
+}
+
+/* Letra da peça — identificação sem depender de cor/forma */
+.piece-label {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: #f4ecd8;
+  background: rgba(16, 22, 19, 0.78);
+  border: 1px solid rgba(236, 229, 211, 0.55);
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Cursor do teclado: moldura grossa de latão + cantos marcados */
+.square.cursor {
+  box-shadow:
+    inset 0 0 0 4px var(--focus),
+    inset 0 0 0 7px rgba(28, 22, 8, 0.85);
+  z-index: 4;
+}
+
+.square.cursor:hover {
+  filter: none;
+}
+
+/* Estados: cor + ícone + padrão, nunca só cor */
+.square.correct {
+  background-color: #9cc184;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.35) 1.6px, transparent 1.7px),
+    linear-gradient(145deg, #a8cc8d, #7fb069);
+  background-size: 11px 11px, 100% 100%;
+  box-shadow: inset 0 0 0 4px var(--good-deep);
+  z-index: 3;
+  animation: correct-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.square.wrong {
+  background-color: #c9705c;
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.16) 0 6px, transparent 6px 12px),
+    linear-gradient(145deg, #d47c64, #b44f3a);
+  box-shadow: inset 0 0 0 4px var(--bad-deep);
+  z-index: 3;
+  animation: wrong-shake 0.4s ease both;
+}
+
+.square.weak-reveal {
+  box-shadow:
+    inset 0 0 0 4px var(--brass-bright),
+    inset 0 0 0 8px rgba(28, 22, 8, 0.8);
+  z-index: 3;
+  animation: weak-pulse 0.9s ease-in-out 3;
+}
+
+/* ✓/✕/! em selo absoluto no canto superior direito (VOCÊ fica no
+   esquerdo, letra/coordenada embaixo): não empurra nem cobre a peça. */
+.square.correct::before,
+.square.wrong::before,
+.square.weak-reveal::before {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: clamp(22px, 3.4vw, 30px);
+  height: clamp(22px, 3.4vw, 30px);
+  font-size: clamp(15px, 2.4vw, 21px);
+  font-weight: 900;
+  line-height: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.square.correct::before {
+  content: "✓";
+  color: #eaffea;
+  background: var(--good-deep);
+  border: 2px solid #eaffea;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.square.wrong::before {
+  content: "✕";
+  color: #ffe9e4;
+  background: var(--bad-deep);
+  border: 2px solid #ffe9e4;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.square.weak-reveal::before {
+  content: "!";
+  color: #221a08;
+  background: var(--brass-bright);
+  border: 2px solid #221a08;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+#boardCaption {
+  margin: 12px 4px 0;
+  min-height: 1.4em;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-style: italic;
+  color: #d8cba6;
+}
+
+#boardCaption:empty {
+  min-height: 0;
+  margin-top: 4px;
+}
+
+/* ---------- Mensagem e explicação ---------- */
+#message {
+  width: min(754px, 100%);
+  min-height: 1.5em;
+  margin: 18px 0 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.6vw, 25px);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+#explanation {
+  width: min(680px, 100%);
+  min-height: 1.55em;
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.keyboard-hint {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+kbd {
+  display: inline-block;
+  min-width: 24px;
+  padding: 2px 6px;
+  margin: 0 1px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--surface-3), var(--surface));
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+}
+
+/* ---------- Resultado ---------- */
+.result-panel {
+  width: min(754px, 100%);
+  margin-top: 20px;
+  border-color: var(--brass-deep);
+}
+
+.result-panel.visible {
+  border-width: 2px;
+  box-shadow: var(--shadow-panel), inset 0 3px 0 var(--brass);
+}
+
+#resultText {
+  margin: 10px 0 16px;
+  padding: 16px 18px;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px dashed var(--brass-deep);
+  border-radius: var(--radius-sm);
+}
+
+.result-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.result-actions button {
+  flex: 1 1 180px;
+  padding: 13px 16px;
+  font-size: 15.5px;
+}
+
+/* ---------- Rodapé ---------- */
+footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 26px 28px 30px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+footer a {
+  color: var(--brass-bright);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--brass-deep);
+}
+
+footer a:hover {
+  color: var(--focus);
+  border-bottom-style: solid;
+}
+
+/* ============================================================
+   Tutorial (overlay)
+   ============================================================ */
+/* Cartão dispensável no canto: sem véu sobre a tela, o tabuleiro
+   continua visível (e clicável) atrás/ao lado. Só o cartão recebe
+   clique; o resto da camada deixa passar. */
+.tutorial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: end end;
+  padding: 20px;
+  background: transparent;
+  pointer-events: none;
+  animation: fade-in 0.25s ease both;
+}
+
+.tutorial-overlay.open .tutorial-card {
+  animation: board-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
+}
+
+.tutorial-card {
+  pointer-events: auto;
+  width: min(400px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 26px 28px 24px;
+  text-align: center;
+  background:
+    radial-gradient(420px 200px at 50% -10%, rgba(201, 164, 92, 0.18), transparent 65%),
+    linear-gradient(165deg, var(--surface-2), var(--surface) 75%);
+  border: 1px solid var(--brass-deep);
+  border-radius: 20px;
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.7);
+  animation: board-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
+}
+
+.tutorial-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  font-size: 40px;
+  line-height: 1;
+  color: var(--brass-bright);
+  border: 1px solid var(--brass-deep);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.tutorial-card h2 {
+  margin: 0 0 18px;
+  font-family: var(--font-display);
+  font-size: 30px;
+}
+
+.tutorial-steps {
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  text-align: left;
+}
+
+.tutorial-steps li {
+  counter-increment: step;
+  position: relative;
+  padding: 10px 0 10px 48px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  border-bottom: 1px solid rgba(51, 64, 47, 0.6);
+}
+
+.tutorial-steps li:last-child {
+  border-bottom: none;
+}
+
+.tutorial-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #221a08;
+  background: linear-gradient(165deg, var(--brass-bright), var(--brass));
+  border-radius: 50%;
+}
+
+.tutorial-steps strong {
+  color: var(--ink);
+}
+
+#btnTutorialStart {
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 17px;
+}
+
+/* ============================================================
+   Alto contraste / daltonismo (botão "Contraste alto"; o selo
+   "EU SOU ESSE" é outro interruptor, acima)
+   Casas preto/branco com padrão forte, peças com contorno
+   e letra grande. Zero dependência de cor.
+   ============================================================ */
+body.high-contrast {
+  --bg: #000;
+  --bg-deep: #000;
+  --surface: #0d0d0d;
+  --surface-2: #141414;
+  --surface-3: #1c1c1c;
+  --ink: #fff;
+  --ink-soft: #f0f0f0;
+  --muted: #c8c8c8;
+  --brass: #ffd400;
+  --brass-bright: #ffd400;
+  --brass-deep: #ffd400;
+  --line: #8a8a8a;
+  --good: #00e676;
+  --good-deep: #00e676;
+  --bad: #ff5252;
+  --bad-deep: #ff5252;
+  --focus: #00e5ff;
+  background: #000;
+}
+
+body.high-contrast .square.light {
+  background-color: #fff;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.32) 1.8px, transparent 1.9px);
+  background-size: 12px 12px;
+}
+
+body.high-contrast .square.dark {
+  background-color: #000;
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.3) 0 4px, transparent 4px 10px);
+}
+
+body.high-contrast .square.light::after {
+  color: #000;
+  opacity: 0.75;
+}
+
+body.high-contrast .square.dark::after {
+  color: #fff;
+  opacity: 0.9;
+}
+
+/* Peça com contorno duplo: halo claro + sombra escura */
+body.high-contrast .square svg {
+  filter:
+    drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff)
+    drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff)
+    drop-shadow(2.5px 2.5px 0 rgba(0, 0, 0, 0.9));
+}
+
+body.high-contrast .piece-label {
+  min-width: 26px;
+  height: 26px;
+  font-size: 15px;
+  color: #000;
+  background: #ffd400;
+  border: 2px solid #000;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+
+body.high-contrast .square.cursor {
+  box-shadow: inset 0 0 0 5px var(--focus), inset 0 0 0 9px #000;
+}
+
+body.high-contrast .square.correct {
+  background-color: #003d1e;
+  background-image: radial-gradient(rgba(0, 230, 118, 0.55) 2px, transparent 2.1px);
+  background-size: 10px 10px;
+  box-shadow: inset 0 0 0 5px var(--good);
+}
+
+body.high-contrast .square.correct::before {
+  color: #000;
+  background: #00e676;
+  border-color: #000;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+body.high-contrast .square.wrong {
+  background-color: #3d0000;
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 82, 82, 0.5) 0 5px, transparent 5px 11px);
+  box-shadow: inset 0 0 0 5px var(--bad);
+}
+
+body.high-contrast .square.wrong::before {
+  color: #000;
+  background: #ff8a80;
+  border-color: #000;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+body.high-contrast .square.weak-reveal::before {
+  background: #ffd400;
+  border-color: #000;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+/* Selo VOCÊ e listas no alto contraste: forma/texto mandam */
+body.high-contrast .piece.you-are-this {
+  outline: 4px dashed #ffd400;
+  box-shadow: inset 0 0 0 3px #000, inset 0 0 0 6px #fff;
+}
+
+body.high-contrast .piece.you-are-this::after {
+  color: #000;
+  background: #ffd400;
+  border: 2px dashed #000;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+body.high-contrast .achievement.unlocked,
+body.high-contrast .cycle-entry.record {
+  background: #1c1c1c;
+  border-color: #ffd400;
+}
+
+body.high-contrast .achievement.locked {
+  opacity: 0.8;
+}
+
+body.high-contrast #btnYouAreThis {
+  border-color: #ffd400;
+}
+
+body.high-contrast #btnYouAreThis[aria-pressed="true"] {
+  color: #000;
+  background: #ffd400;
+  border-color: #000;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+body.high-contrast .square.weak-reveal {
+  box-shadow: inset 0 0 0 5px #ffd400, inset 0 0 0 10px #000;
+}
+
+body.high-contrast .panel,
+body.high-contrast .hud-stat,
+body.high-contrast .rating,
+body.high-contrast .tutorial-card {
+  border-width: 2px;
+}
+
+body.high-contrast .btn-primary,
+body.high-contrast .mode-tabs button.active,
+body.high-contrast .mode-tabs button[aria-selected="true"] {
+  color: #000;
+  background: #ffd400;
+  border-color: #fff;
+}
+
+body.high-contrast #boardWrap {
+  background: #111;
+  border: 2px solid #fff;
+  /* Borda 1px mais grossa de cada lado: padding 16→15px compensa,
+     para o #board continuar 640–720px também no alto contraste. */
+  padding: 15px;
+}
+
+body.high-contrast #boardCaption {
+  color: #ffd400;
+}
+
+/* ============================================================
+   Animações
+   ============================================================ */
+@keyframes board-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes piece-in {
+  from {
+    opacity: 0;
+    transform: translateY(6%) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes correct-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes wrong-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(5px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes weak-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.28);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================================
+   Telas menores — celular bônus, sem quebrar
+   ============================================================ */
+/* Abaixo de 1046px não cabem lado a lado: padding 2×24 + lado 300
+   + gap 24 + coluna do tabuleiro 674 = 1046px. Empilha até 1045px. */
+@media (max-width: 1045px) {
+  .layout {
+    grid-template-columns: minmax(0, 754px);
+    gap: 20px;
+  }
+
+  /* Tabuleiro primeiro: o mecanismo continua visível ao abrir */
+  .board-column {
+    order: -1;
+  }
+
+  .side-column {
+    width: min(754px, 100%);
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 14px 16px 2px;
+  }
+
+  .brand-mark {
+    width: 44px;
+    height: 44px;
+    font-size: 27px;
+  }
+
+  .tagline {
+    display: none;
+  }
+
+  .topbar-actions {
+    width: 100%;
+  }
+
+  .rating {
+    margin-right: auto;
+  }
+
+  .layout {
+    padding: 12px 12px 4px;
+  }
+
+  #boardWrap {
+    padding: 8px;
+    border-radius: 12px;
+  }
+
+  /* Mesma compensação do alto contraste no celular: 8→7px. */
+  body.high-contrast #boardWrap {
+    padding: 7px;
+  }
+
+  .piece-label {
+    min-width: 15px;
+    height: 15px;
+    font-size: 9.5px;
+    right: 2px;
+    bottom: 2px;
+  }
+
+  .square::after {
+    display: none;
+  }
+
+  .keyboard-hint {
+    display: none;
+  }
+
+  .hud-stat strong {
+    font-size: 22px;
+  }
+
+  .rating-label {
+    font-size: 12px;
+  }
+
+  .tutorial-overlay {
+    place-items: end stretch;
+    padding: 12px;
+  }
+
+  .tutorial-card {
+    width: 100%;
+    max-height: 62vh;
+    padding: 22px 20px 20px;
+  }
+
+  .piece.you-are-this::after {
+    font-size: 8.5px;
+    padding: 1px 4px;
+  }
+
+  footer {
+    padding: 20px 16px 24px;
+  }
+}
