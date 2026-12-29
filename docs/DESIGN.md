@@ -75,12 +75,14 @@ E cada gesto cai num destes casos:
 - **Selecionar peça do adversário ou casa vazia sem seleção:** só uma mensagem orientando. Não é erro, não é chute.
 - **Dica nível 1 (grátis):** mostra o texto `hint` da posição. Não custa o limpa.
 - **Dica nível 2 (custa o limpa):** aponta e seleciona a peça do lance certo esperado; achar o destino continua com o jogador. A partir daí a posição não conta mais como limpa, mesmo fechando sem errar.
-- **Revelar:** anima a solução restante lance a lance, mostra tema, explicação e solução em notação, e conta como **falha** (✕).
+- **Revelar:** anima a solução restante lance a lance, mostra tema, explicação e solução em notação, e conta como **falha** (✕). Depois de revelar, o avanço continua **manual**, pelo botão **Próxima** (no tutorial: **Próxima lição**; revelando a última lição, **Recomeçar o tutorial**).
+- **Avanço ao resolver:** ao completar a `solution` — no Diário, no Ciclo ou no tutorial — o jogo celebra brevemente (~900 ms) e avança **automaticamente** para a próxima posição/lição, sem botão de continuar. Na última posição do Diário/Ciclo, o fim do conjunto mostra o resultado normalmente. No tutorial, resolvendo a **última lição**, volta sozinho à lição 1 em ~900 ms (loop), sem botão; só **revelando** a última lição aparece o botão **Recomeçar o tutorial**.
+- **Explicação ao resolver:** aparece na celebração e continua visível durante a posição seguinte, rotulada **“Posição anterior: …”** — tema, explicação e solução da posição resolvida, mais a nota de rating dela quando houver (tutorial não tem rating) — até o primeiro gesto na posição seguinte: fazer/tentar um lance, pedir dica ou revelar limpa o texto. Selecionar peça ou mover o cursor não limpa. Revelando, a explicação fica na própria posição até o avanço manual.
 
 ### Cronômetro
 
 - Sem teto nos dois modos: o cronômetro **conta para cima** e o tempo ativo total fica **registrado no resultado**.
-- **Tempo ativo:** só conta com a posição aberta esperando lance do jogador e a aba visível. **Pausa** entre posições (durante a explicação) e com a aba oculta. Ler por que errou nunca custa tempo — senão o jogo ensinaria a não ler.
+- **Tempo ativo:** só conta com a posição aberta esperando lance do jogador e a aba visível. **Pausa** na celebração (~900 ms) depois de resolver, depois de revelar enquanto espera o avanço manual, e com a aba oculta. **Não pausa** para ler a explicação anterior na posição seguinte: ela fica visível até o primeiro gesto, mas a posição seguinte já está aberta e o cronômetro corre, então essa leitura conta no tempo ativo — idem a explicação de um lance errado, com a posição ainda aberta. Sem teto, ler nunca corta o jogo; no Diário o tempo vai para o resultado e no Ciclo entra no tempo ativo do ciclo.
 - No Diário, o cronômetro só começa no primeiro gesto do jogador; no Ciclo, começa com o ciclo. No tutorial, o tempo é livre e não é registrado.
 
 ## 3. Contrato de dados das posições
@@ -114,7 +116,7 @@ Regras do contrato:
 - A resposta do adversário na `solution` é a defesa que a posição pressupõe. O jogador nunca escolhe pelo adversário: ela é jogada automaticamente quando o lance anterior está certo.
 - **`theme`** é um só por posição e alimenta conquistas e a explicação ao fechar/revelar.
 - **`difficulty`** é o rating da posição para o Elo; não aparece na tela antes de a posição fechar.
-- **`explanation`** é uma frase da autoria, dizendo o porquê da tática; aparece ao fechar ou revelar, junto do tema e da solução em notação. “Você errou” sem dizer o quê não entra.
+- **`explanation`** é uma frase da autoria, dizendo o porquê da tática; aparece ao fechar ou revelar, junto do tema e da solução em notação. Ao resolver, continua visível na posição seguinte rotulada “Posição anterior: …”, com a nota de rating daquela posição quando houver, até o primeiro gesto (lance/dica/revelar) — §2. “Você errou” sem dizer o quê não entra.
 - **`hint`** é o texto da dica de nível 1 (§2). A dica de nível 2 não é dado: o jogo aponta a peça do lance esperado da `solution`.
 - As 4 posições do **tutorial** (§4) vivem embutidas em `js/game.js`, fora do banco, com ids próprios (`tut-1`…) e um campo extra `lesson`; nunca contam rating, estreia ou recorde.
 - Roque e en passant não são gerados: nenhum template os usa, então gerador e validador os ignoram. Posição que um dia os exija precisa primeiro estender o contrato (direitos de roque / casa de en passant), não só entrar no banco.
@@ -143,7 +145,7 @@ São **4 lições**, em posições dedicadas fora do banco avaliável — não c
 3. **Fazer o lance** — mate em 1: o rei preso atrás dos próprios peões e o lance que fecha.
 4. **A tática continua** — tática de dois lances do jogador, com resposta do adversário no meio: fazer, ver a resposta e fechar a sequência.
 
-Nas lições valem as mesmas regras do jogo: lance legal errado explica o porquê e deixa tentar de novo, dica e revelar funcionam — sem punição nenhuma, porque tutorial não vale rating. Ao fechar uma lição, **Próxima lição** avança; na última, dá para recomeçar o tutorial ou ir aos modos pelas abas Diário/Ciclo.
+Nas lições valem as mesmas regras do jogo: lance legal errado explica o porquê e deixa tentar de novo, dica e revelar funcionam — sem punição nenhuma, porque tutorial não vale rating. Ao resolver uma lição, o jogo celebra brevemente (~900 ms) e avança **automaticamente** para a próxima lição, sem botão de continuar, com a explicação da lição resolvida visível na seguinte, rotulada “Posição anterior: …”, até o primeiro gesto (lance/dica/revelar); revelando, o avanço é manual, pelo botão **Próxima lição**. Resolvendo a **última lição**, volta sozinho à lição 1 em ~900 ms (loop), sem botão; só **revelando** a última lição aparece o botão **Recomeçar o tutorial**. Para ir aos modos, as abas Diário/Ciclo.
 
 Junto ao tabuleiro, desde o tutorial, ficam os botões **EU SOU ESSE** e **alto contraste**, separados um do outro (§12).
 
@@ -186,7 +188,7 @@ O Ciclo é a ideia do Daniel: repetir o mesmo conjunto até o reconhecimento —
 |---|---|
 | Conjunto | **30 posições fixas** do banco: amostra determinística e representativa (uniforme ao longo da dificuldade, desempate por id) — com o mesmo banco, são sempre as mesmas 30 |
 | Ordem | Embaralhada a cada ciclo **com seed derivada do número do ciclo** (mesmo número ⇒ mesma ordem, reproduzível), para medir reconhecimento da posição, não memória da sequência |
-| Tempo | **Tempo ativo total** contando para cima (§2): pausa entre posições, na explicação e com a aba oculta |
+| Tempo | **Tempo ativo total** contando para cima (§2): pausa na celebração ao resolver, depois de revelar aguardando o avanço manual e com a aba oculta; ler a explicação anterior na posição seguinte conta no tempo ativo |
 | Lance | Igual ao Diário: lance legal errado explica, marca falhada e permite tentar de novo; dica nível 1 grátis, nível 2 custa o limpa; revelar conta falha |
 | Fim do ciclo | Ao fechar as 30: limpas/30, resolvidas, tempo ativo total e comparação com o recorde |
 | Recorde | Só vale ciclo com **≥ 27/30 limpas**. Recorde é o **menor tempo ativo** entre os ciclos válidos. Abaixo de 27 limpas entra no histórico marcado como não válido para recorde |
@@ -237,10 +239,10 @@ Feedback imediato, curto, sempre no mesmo formato, nos dois modos:
 - **Lance legal errado:** ✕ + **por que aquele lance não resolve** (§2), sem mostrar o lance certo, + aviso de que a posição ficou marcada como falhada e é para tentar de novo. O lance errado não é aplicado no tabuleiro.
 - **Lance ilegal:** 🚫 + por que é ilegal + “Sem punição — tente outro lance.”
 - **Dica nível 1:** 💡 + texto `hint` da posição, grátis. **Nível 2:** 💡 + peça do lance certo apontada e selecionada, custando o limpa.
-- **Fechou limpa:** ✓ “Tática fechada, sem erro!” + variação de rating quando é estreia. **Fechou não limpa:** ✓ “Tática fechada — mas com erro no caminho, então conta como falhada.” **Revelou:** 👁 + sequência animada + “Era essa a tática.”
-- Ao fechar ou revelar, aparece a **explicação da autoria**: tema + `explanation` + solução em notação. A explicação vem da posição (§3), não de texto genérico.
-- Cronômetro **pausado** durante a explicação nos dois modos.
-- Avançar é clique/tecla do jogador (**Próxima posição** / **Ver resultado**), sem avanço automático cronometrado.
+- **Fechou limpa:** ✓ “Tática fechada, sem erro!” + nota de rating quando houver. **Fechou não limpa:** ✓ “Tática fechada — mas não conta como limpa (erro, dica forte ou revelar no caminho), então conta como falhada.” + nota de rating quando houver. **Revelou:** 👁 + sequência animada + “Era essa a tática.”
+- Ao resolver, aparece a **explicação da autoria** (tema + `explanation` + solução em notação) e ela continua visível na posição seguinte, rotulada **“Posição anterior: …”** com a nota de rating daquela posição quando houver, até o primeiro gesto nela (fazer/tentar um lance, pedir dica ou revelar). Ao revelar, a explicação fica na própria posição até o avanço manual. A explicação vem da posição (§3), não de texto genérico.
+- Cronômetro **pausado** na celebração (~900 ms) e depois de revelar, enquanto espera o avanço manual, nos dois modos; **correndo** enquanto o jogador lê a explicação anterior já na posição seguinte — essa leitura conta no tempo ativo (§2).
+- **Avanço:** resolvendo a posição, o jogo celebra brevemente (~900 ms) e avança **automaticamente** para a próxima posição do Diário/Ciclo ou lição do tutorial, sem botão de continuar; revelando, o avanço continua **manual**, pelo botão **Próxima** (**Próxima lição** no tutorial). No fim do Diário/Ciclo, o resultado aparece normalmente; resolvendo a última lição do tutorial, volta sozinho à lição 1 em ~900 ms (loop), e só revelando a última lição aparece o botão **Recomeçar o tutorial**.
 
 Os textos são **fixos** por situação — não há falas rotativas. Rotação de falas é item **futuro** (§14).
 
@@ -308,7 +310,7 @@ Não é polimento: é **critério de aceite**. Se um item falhar, a reforma não
 - [ ] **Alto contraste:** botão próprio, separado do EU SOU ESSE — um não liga o outro. Texto e símbolos com contraste suficiente sobre qualquer casa.
 - [ ] **Leitor de tela:** cada casa anuncia casa, peça, seleção, destino legal/captura e rei em xeque via `aria-label`; mensagens, explicação e lista de lances são anunciados via `aria-live`; gráfico do Ciclo com resumo em `aria-label` e histórico em lista de texto; botões com nome claro. **Descrição completa da posição em texto corrido não existe** — é item futuro (§14).
 - [ ] **Movimento:** nenhuma animação essencial; animação de lance desligada com `prefers-reduced-motion`. **Zoom de 200% não é garantido** hoje — item futuro (§14), não prometer.
-- [ ] **Tempo justo:** sem teto de tempo nos dois modos; cronômetro pausa entre posições, na explicação e com a aba oculta. Ninguém perde por ler devagar ou por usar só teclado.
+- [ ] **Tempo justo:** sem teto de tempo nos dois modos; cronômetro pausa na celebração ao resolver, depois de revelar aguardando o avanço manual e com a aba oculta. A explicação anterior fica visível na posição seguinte até o primeiro gesto, mas lê-la ali conta no tempo ativo — ninguém é cortado por ler devagar ou por usar só teclado; o tempo só fica registrado (Diário) ou entra no tempo do ciclo.
 - [ ] **Som opcional:** botão de som liga/desliga e a preferência fica salva; nenhum sinal importante é só sonoro.
 
 ## 13. Direitos e nomes
@@ -353,6 +355,8 @@ Checklist da reforma — item reprovado volta para o especialista dono do arquiv
 - [ ] Lance certo com continuação dispara a resposta do adversário automaticamente e espera o próximo lance; completar a `solution` fecha a posição.
 - [ ] Limpa (✓) só sem erro, sem revelar e sem dica nível 2; resolvida não limpa é ◐; revelada é ✕.
 - [ ] Dica nível 1 mostra o `hint` e é grátis; nível 2 aponta a peça do lance e custa o limpa; revelar anima a solução e conta falha.
+- [ ] Resolver celebra brevemente (~900 ms) e avança **automaticamente** para a próxima posição/lição (Diário, Ciclo e tutorial), sem botão de continuar; revelar avança só pelo botão **Próxima** (**Próxima lição** no tutorial); no fim do Diário/Ciclo, o resultado aparece normalmente; resolvendo a última lição, volta sozinho à lição 1 em ~900 ms (loop), e só revelando a última lição aparece o botão **Recomeçar o tutorial**.
+- [ ] Explicação ao resolver continua visível na posição seguinte, rotulada “Posição anterior: …” com a nota de rating daquela posição quando houver, limpando no primeiro gesto (lance/dica/revelar); cronômetro corre durante essa leitura (pausa só na celebração, depois de revelar aguardando o avanço manual e com a aba oculta) — README/DESIGN não prometem leitura grátis na posição seguinte.
 - [ ] Promoção pede a peça (mouse e teclado) e promoção errada conta como lance errado.
 - [ ] Teclado sozinho joga tudo: cursor casa a casa (setas/WASD), selecionar, confirmar, cancelar com Esc, promoção.
 

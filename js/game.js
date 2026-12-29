@@ -49,6 +49,19 @@
  *     pf2-*, todos estreiam no rating mesmo com o save antigo migrado.
  *   - Tutorial jogável: 4 posições próprias embutidas aqui (fora do
  *     banco), sem rating nem marca de vista.
+ *   - Resolver uma posição avança SOZINHO após uma celebração breve
+ *     (SOLVED_CELEBRATION_MS, timer cancelável via later()): sem clique
+ *     em Próxima no Diário, no Ciclo nem no tutorial (na última lição,
+ *     o loop existente do advance() recomeça o tutorial). Revelar e
+ *     posição quebrada continuam manuais pelo botão Próxima. O avanço
+ *     automático NÃO rouba foco: só refoca o tabuleiro (ou o Jogar de
+ *     novo no fim) se o foco já estava no tabuleiro, no body ou no
+ *     Próxima escondido; foco em outro controle fica onde está. A
+ *     explicação da posição resolvida/revelada (com a variação de
+ *     rating, quando houver) continua visível, rotulada "Posição
+ *     anterior:", durante a posição seguinte — limpa no primeiro
+ *     gesto do jogador nela (tentativa de lance, dica ou revelar) —
+ *     e pode ficar junto do resultado no fim do conjunto.
  *   - Sem dependências e sem build: funciona em file:// e no GitHub Pages.
  */
 (function () {
@@ -69,6 +82,7 @@
   var RATING_FLOOR = 100;
   var OPPONENT_DELAY_MS = 450; // respiro antes da resposta do adversário
   var REVEAL_STEP_MS = 650;    // passo da animação ao revelar a solução
+  var SOLVED_CELEBRATION_MS = 900; // celebração breve antes do avanço automático
   var FILES = 'abcdefgh';
   var PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 
@@ -997,6 +1011,8 @@
   var drag = null;         // arrastar em andamento (pointer events)
   var suppressClickUntil = 0;
   var promotionPending = null; // {from, to} aguardando escolha no diálogo
+  var carriedExplanation = ''; // explicação+rating da posição anterior,
+                               // visível na seguinte até o 1º gesto nela
 
   function later(fn, ms) {
     var id = setTimeout(function () {
@@ -1249,6 +1265,16 @@
     el.textContent = text || '';
   }
 
+  // Primeiro gesto do jogador na posição nova (tentativa de lance,
+  // dica ou revelar) aposenta a explicação carregada da anterior.
+  // Selecionar peça/mover o cursor NÃO limpa: dá p/ ler segurando a
+  // peça. Sem explicação carregada, é no-op (não apaga texto novo).
+  function clearCarriedExplanation() {
+    if (!carriedExplanation) return;
+    carriedExplanation = '';
+    setExplanation('');
+  }
+
   function setCaption(text) {
     var el = $('boardCaption');
     if (el) el.textContent = text;
@@ -1311,7 +1337,19 @@
     }
   }
 
-  // Dica/Revelar só com posição aberta; Próxima só depois de fechar.
+  // Contrato visual da celebração: a classe vai no #board (elemento
+  // estável; buildBoard só troca as casas de dentro) durante a pausa
+  // entre resolver e o avanço automático, p/ o CSS animar.
+  function setSolvedCelebration(on) {
+    var board = $('board');
+    if (board && board.classList) {
+      board.classList.toggle('solved-celebration', !!on);
+    }
+  }
+
+  // Dica/Revelar só com posição aberta. Próxima só aparece quando o
+  // avanço é manual (solução revelada ou posição quebrada): posição
+  // resolvida pelo jogador avança sozinha, sem mostrar/focar o botão.
   // Com o diálogo de promoção aberto, os três ficam travados.
   function updateActionButtons() {
     var open = !!current && !current.done && !current.locked &&
@@ -1322,7 +1360,8 @@
     if (hint) hint.disabled = !open;
     if (reveal) reveal.disabled = !open;
     if (next) {
-      var show = !!current && current.done && !!session && !session.finished;
+      var show = !!current && current.done && !current.autoAdvancePending &&
+        !!session && !session.finished;
       next.hidden = !show;
       next.disabled = !show || !!promotionPending;
       if (show) {
@@ -1443,6 +1482,10 @@
     clearTimers();
     hideResult();
     closePromotion(null);
+    // Sessão nova não herda explicação da anterior (o timer de avanço
+    // automático também morre no clearTimers acima).
+    carriedExplanation = '';
+    setExplanation('');
     session = newSession(mode, positions, extra);
     tickInterval = setInterval(onTick, 250);
     presentPosition();
@@ -1455,6 +1498,7 @@
   }
 
   function presentPosition() {
+    setSolvedCelebration(false); // posição nova nunca herda a celebração
     var position = currentPosition();
     if (!position) { finishSession(); return; }
     var state = stateFromPosition(position);
@@ -1479,8 +1523,9 @@
       legalMoveMade: false,
       ratingSettled: false,
       ratingDelta: null,
-      done: false,            // resolvida ou revelada (aguardando Próxima)
-      locked: false           // aguardando resposta do adversário/revelação
+      done: false,            // resolvida (avança sozinha) ou revelada/quebrada (Próxima)
+      locked: false,          // aguardando adversário/revelação/celebração
+      autoAdvancePending: false // celebração agendada; Próxima fica escondido
     };
     orientation = current.playerColor;
     buildBoard();
@@ -1489,7 +1534,11 @@
     cursorSq = squares[firstUci.slice(0, 2)] ? firstUci.slice(0, 2) : 'e4';
     renderBoard();
     renderMoveList();
-    setExplanation('');
+    // A explicação da posição anterior (com rating) sobrevive ao
+    // avanço — automático ou manual — rotulada, até o primeiro gesto
+    // do jogador nesta posição. Sem anterior, começa vazia.
+    setExplanation(carriedExplanation
+      ? 'Posição anterior: ' + carriedExplanation : '');
     session.lastTickAt = nowMs();
 
     var colorName = current.playerColor === 'w' ? 'Brancas' : 'Pretas';
@@ -1509,21 +1558,53 @@
     }
     // Posição quebrada no banco não pode travar o jogo: fecha como
     // revelada, com o id na tela p/ reportar pelo link de feedback.
+    // Sem accumulateClock aqui: lastTickAt acabou de ser resetado
+    // acima e o done é imediato (não houve resolução p/ cronometrar);
+    // a espera pelo Próxima fica fora pelo done, como no revelar.
     if (!findLegalMove(state, position.solution[0])) {
       current.done = true;
       current.revealed = true;
       setMessage('⚠ Essa posição (' + position.id + ') veio quebrada no ' +
         'banco e foi pulada. Se puder, avise pelo link de feedback.');
       recordResult(false, false, true);
+      // A explicação carregada fica na tela nesta posição quebrada,
+      // mas não vaza p/ a seguinte: a "anterior" dela é esta, que
+      // não tem explicação própria.
+      carriedExplanation = '';
     }
     updateHud();
     updateActionButtons();
     updateFeedbackLink();
   }
 
-  function advance() {
+  // O avanço AUTOMÁTICO (timer da celebração) pode refocar o
+  // tabuleiro/Jogar de novo? Só se o foco já estava dentro de
+  // #board, no body (sem foco) ou no Próxima escondido. Foco em
+  // outro controle (EU SOU ESSE, contraste, aba, select, ajuda...)
+  // é do jogador: o timer não toca. Avaliar ANTES de reconstruir o
+  // tabuleiro — buildBoard remove a casa focada e o foco cairia no
+  // body, fingindo que ninguém estava em outro controle.
+  function autoAdvanceShouldRefocus() {
+    var active = document.activeElement;
+    if (!active || active === document.body) return true;
+    var next = $('btnNext');
+    if (next && active === next && next.hidden) return true;
+    var board = $('board');
+    var node = active;
+    while (node) {
+      if (node === board) return true;
+      node = node.parentNode;
+    }
+    return false;
+  }
+
+  // autoAdvance=true só no timer da celebração; avanço manual (botão
+  // Próxima) mantém o foco como antes: tabuleiro, ou Jogar de novo
+  // no fim do conjunto.
+  function advance(autoAdvance) {
     if (promotionPending) return;
     if (!session || session.finished || !current || !current.done) return;
+    var refocus = !autoAdvance || autoAdvanceShouldRefocus();
     // "Tá pouco, sofre mais": falhou 3 seguidas e continuou jogando.
     if (session.pendingSuffer && session.mode !== 'tutorial') {
       session.pendingSuffer = false;
@@ -1533,15 +1614,59 @@
     if (session.mode === 'tutorial') {
       if (session.index >= session.positions.length) session.index = 0;
       presentPosition();
-      setCursor(cursorSq, true);
+      setCursor(cursorSq, refocus);
       return;
     }
     if (session.index >= session.positions.length) {
-      finishSession();
+      finishSession(autoAdvance, refocus);
     } else {
       presentPosition();
-      setCursor(cursorSq, true);
+      setCursor(cursorSq, refocus);
     }
+  }
+
+  // Avanço automático ao resolver: celebração breve (mensagem/explicação
+  // visíveis, classe solved-celebration no #board) e advance(true)
+  // sozinho — próxima posição, resultado no fim do Diário/Ciclo
+  // (finishSession via advance) ou próxima lição/loop do tutorial.
+  // O foco só volta ao tabuleiro/Jogar de novo se já estava no
+  // tabuleiro, no body ou no Próxima escondido (advance decide antes
+  // de reconstruir o tabuleiro); outro controle focado fica intocado.
+  // A explicação+rating da resolvida atravessa p/ a posição seguinte
+  // rotulada "Posição anterior:" (carriedExplanation). O timer é
+  // cancelável (later()/pendingTimers): trocar de sessão/modo chama
+  // clearTimers() e ele não
+  // dispara na sessão errada. As guardas de identidade cobrem o resto:
+  // sessão/posição/índice trocados (ex.: avanço manual) ou avanço já
+  // feito viram no-op sem tocar na celebração da posição nova, e
+  // promoção pendente só adia (reagenda) em vez de avançar por baixo
+  // do diálogo ou travar a posição.
+  function scheduleAutoAdvance() {
+    if (!session || session.finished || !current || !current.done ||
+        current.autoAdvancePending) return;
+    current.autoAdvancePending = true;
+    setSolvedCelebration(true);
+    var scheduledSession = session;
+    var scheduledCurrent = current;
+    var scheduledIndex = session.index;
+    var fire = function () {
+      if (session !== scheduledSession || current !== scheduledCurrent ||
+          !session || session.finished ||
+          session.index !== scheduledIndex ||
+          !current.done || !current.autoAdvancePending) return;
+      if (promotionPending) {
+        later(fire, SOLVED_CELEBRATION_MS);
+        return;
+      }
+      current.autoAdvancePending = false;
+      setSolvedCelebration(false);
+      advance(true); // automático: sem roubar foco de outro controle
+      // presentPosition()/finishSession() já atualizaram os botões;
+      // repetir aqui é a rede de segurança: se advance() não saiu do
+      // lugar, o Próxima reaparece em vez de a posição travar.
+      updateActionButtons();
+    };
+    later(fire, SOLVED_CELEBRATION_MS);
   }
 
   /* ------------------------------------------------------------------ */
@@ -1582,6 +1707,7 @@
       return m.from === from && m.to === to;
     });
     if (!candidates.length) {
+      clearCarriedExplanation(); // tentativa de lance: 1º gesto limpa
       illegalFeedback(from, to);
       return;
     }
@@ -1599,6 +1725,9 @@
       })[0] || candidates[0];
     }
 
+    // Tentativa de lance de verdade (promoção já escolhida, se havia
+    // diálogo): aposenta a explicação da posição anterior.
+    clearCarriedExplanation();
     // Lance legal (certo ou errado): marca vista/queima a estreia.
     markSeenOnFirstLegalMove();
     if (matchesExpected(move)) {
@@ -1825,28 +1954,41 @@
     }
   }
 
-  // Tática fechada pelo jogador.
+  // Tática fechada pelo jogador: registra tudo, mostra a celebração
+  // breve e avança sozinha (scheduleAutoAdvance) — sem botão Próxima.
+  // done+locked travam lance/dica/revelar durante a pausa. O relógio
+  // acumula ANTES do done: accumulateClock só conta com a posição
+  // aberta, então inverter a ordem descartaria o rabo desde o último
+  // tick de 250ms; com o done depois, a celebração não conta.
   function resolvePosition() {
+    if (!session || session.finished || !current || current.done) return;
     var clean = !current.failed && !current.revealed && !current.hintCost;
-    current.done = true;
-    current.locked = false;
     accumulateClock(nowMs());
+    current.done = true;
+    current.locked = true;
     current.ratingDelta = settleRating(current.position, clean);
     recordResult(clean, true, false);
     checkSolveAchievements(clean, true);
     playSound(clean ? 'correct' : 'click');
+    var note = ratingNote(current.ratingDelta).trim();
     setMessage((clean
       ? '✓ Tática fechada, sem erro! '
       : '✓ Tática fechada — mas não conta como limpa (erro, dica forte ' +
-        'ou revelar no caminho), então conta como falhada. ') +
-      ratingNote(current.ratingDelta).trim());
-    setExplanation(explanationText());
+        'ou revelar no caminho), então conta como falhada. ') + note);
+    var explanation = explanationText();
+    setExplanation(explanation);
+    // Não some nos 900ms da celebração: atravessa p/ a posição
+    // seguinte rotulada "Posição anterior:" (presentPosition), com a
+    // variação de rating junto, até o primeiro gesto do jogador nela.
+    carriedExplanation = explanation + (note ? ' ' + note : '');
     renderBoard();
     updateHud();
-    updateActionButtons();
     updateFeedbackLink();
     persist();
-    focusNextButton();
+    // Só depois de resultado/rating/save/conquistas registrados e da
+    // mensagem/explicação na tela: agenda o avanço e esconde o Próxima.
+    scheduleAutoAdvance();
+    updateActionButtons();
   }
 
   // Dica: 1ª vez o texto da posição (grátis); 2ª vez seleciona a peça
@@ -1855,6 +1997,7 @@
   function useHint() {
     if (!session || session.finished || !current || current.done ||
         current.locked || promotionPending) return;
+    clearCarriedExplanation(); // dica é 1º gesto: limpa a anterior
     startClockIfNeeded();
     current.hintLevel += 1;
     playSound('click');
@@ -1889,6 +2032,7 @@
   function revealSolution() {
     if (!session || session.finished || !current || current.done ||
         current.locked || promotionPending) return;
+    clearCarriedExplanation(); // revelar é 1º gesto: limpa a anterior
     startClockIfNeeded();
     current.failed = true;
     current.revealed = true;
@@ -1924,13 +2068,21 @@
   }
 
   function finishReveal() {
+    // Idem resolvePosition: acumula ANTES do done p/ não perder o
+    // rabo desde o último tick de 250ms; o done depois pausa o
+    // relógio, então a espera pelo Próxima não conta.
+    accumulateClock(nowMs());
     current.done = true;
     current.locked = false;
-    accumulateClock(nowMs());
     current.ratingDelta = settleRating(current.position, false);
     recordResult(false, false, true);
-    setMessage('👁 Era essa a tática.' + ratingNote(current.ratingDelta));
-    setExplanation(explanationText());
+    var note = ratingNote(current.ratingDelta);
+    setMessage('👁 Era essa a tática.' + note);
+    var explanation = explanationText();
+    setExplanation(explanation);
+    // Igual ao resolver: fica visível rotulada na posição seguinte
+    // (avanço manual pelo Próxima), com o rating, até o 1º gesto nela.
+    carriedExplanation = explanation + (note.trim() ? ' ' + note.trim() : '');
     renderBoard();
     updateHud();
     updateActionButtons();
@@ -1950,8 +2102,17 @@
   /* Fim de sessão: diário e ciclo                                       */
   /* ------------------------------------------------------------------ */
 
-  function finishSession() {
+  // autoAdvance/refocus vêm do advance() automático (decididos antes
+  // de qualquer reconstrução): no fim automático, o Jogar de novo só
+  // recebe foco se ele já estava no tabuleiro/body/Próxima escondido.
+  // Fim manual (Próxima após revelar na última) foca como antes.
+  function finishSession(autoAdvance, refocus) {
     if (!session || session.finished || session.mode === 'tutorial') return;
+    setSolvedCelebration(false);
+    // Só chega aqui via advance() com a última posição done, e o rabo
+    // dela já foi acumulado em resolvePosition/finishReveal: este
+    // accumulate não soma a celebração nem a espera pós-revelar
+    // (counting exige !done), só fecha o lastTickAt.
     accumulateClock(nowMs());
     session.finished = true;
     clearTimers();
@@ -1961,12 +2122,18 @@
     }
     if (session.mode === 'daily') finishDaily();
     else if (session.mode === 'cycle') finishCycle();
+    // A explicação+rating da última posição fica visível junto do
+    // resultado, já rotulada como anterior (a mensagem de fim
+    // sobrescreve a de celebração, que trazia o rating).
+    if (carriedExplanation) {
+      setExplanation('Posição anterior: ' + carriedExplanation);
+    }
     playSound('finish');
     updateHud();
     updateActionButtons();
     persist();
     var again = $('btnAgain');
-    if (again) {
+    if (again && (!autoAdvance || refocus)) {
       try { again.focus({ preventScroll: true }); } catch (e) { again.focus(); }
     }
   }
@@ -2194,6 +2361,10 @@
       info.textContent = 'As mesmas ' + CYCLE_COUNT + ' posições táticas a ' +
         'cada ciclo, em ordem embaralhada: faça o lance certo em cada uma ' +
         '(errou, tenta de novo; revelar e dica forte custam o limpa). ' +
+        'Ao fechar a tática, o jogo celebra rapidinho e avança sozinho ' +
+        'para a próxima posição, sem botão de continuar; o botão ' +
+        'Próxima posição só aparece depois de você revelar a solução. ' +
+        'No fim do ciclo, aparece o resultado. ' +
         'O cronômetro mede o tempo ativo total e o recorde só vale com ≥' +
         CYCLE_RECORD_MIN + '/' + CYCLE_COUNT + ' limpas (sem erro nem revelar). ' +
         (best
@@ -2598,7 +2769,8 @@
   function activateSquare(sq) {
     if (!current) return;
     setCursor(sq, false);
-    if (current.done) return; // avanço é pelo botão Próxima (ou Enter nele)
+    // Resolvida avança sozinha; revelada/quebrada, pelo botão Próxima.
+    if (current.done) return;
     if (!canPlay()) return;
     startClockIfNeeded();
     var piece = current.state.board[sq];

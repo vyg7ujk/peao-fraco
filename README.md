@@ -19,17 +19,18 @@ Em cada posição, é a sua vez e existe um lance que pune a fraqueza do outro l
 - **Lance legal errado não encerra a posição:** o jogo explica por que aquele lance não resolve (sem entregar a solução), marca a posição como **falhada** — ela não conta mais como limpa — e você **tenta de novo** da mesma posição até fechar a tática ou revelar.
 - **Lance ilegal não é punição:** o jogo diz por que é ilegal e nada muda. Errar a regra não é errar a tática.
 - **Dica em dois níveis:** o nível 1 mostra o texto de dica da posição e é **grátis**; o nível 2 aponta a peça do lance certo e **custa o limpa** da posição.
-- **Revelar solução** anima a sequência certa lance a lance e conta como **falha**.
+- **Revelar solução** anima a sequência certa lance a lance e conta como **falha**; depois de revelar, o avanço é manual, pelo botão **Próxima**.
+- **Resolveu, avança sozinho:** ao fechar a tática, o jogo celebra brevemente (~900 ms) e avança **automaticamente** para a próxima posição, sem botão de continuar. A explicação da posição resolvida continua visível na posição seguinte, rotulada **“Posição anterior: …”** (com tema, solução e a nota de rating daquela posição, quando houver), até o seu primeiro gesto nela — fazer/tentar um lance, pedir dica ou revelar limpa o texto. O cronômetro da posição seguinte já está correndo enquanto você lê: ler a explicação anterior conta no tempo ativo (sem teto — não corta o jogo, só fica registrado). No fim do Diário/Ciclo, mostra o resultado normalmente.
 
 Uma posição só conta como **limpa** (✓) se você fechar a tática sem lance legal errado, sem revelar e sem usar a dica de nível 2. Fechar depois de errar ou da dica forte conta como resolvida, mas não limpa (◐); revelar conta como falha (✕).
 
-Na primeira visita, um **tutorial jogável de 4 lições** ensina jogando, em posições dedicadas fora do banco que vale rating: selecionar e capturar a peça pendurada, a **isca defendida** (conferir o defensor antes de capturar), fazer o lance de mate e uma sequência com resposta do adversário. Dá para **pular o tutorial** e refazer depois pelo botão **?** (Como joga).
+Na primeira visita, um **tutorial jogável de 4 lições** ensina jogando, em posições dedicadas fora do banco que vale rating: selecionar e capturar a peça pendurada, a **isca defendida** (conferir o defensor antes de capturar), fazer o lance de mate e uma sequência com resposta do adversário. Resolvendo uma lição, ele avança automaticamente para a próxima, como nos modos; resolvendo a **última lição**, volta sozinho à lição 1 em ~900 ms (loop), sem botão. Só **revelando** a última lição aparece o botão **Recomeçar o tutorial** (nas outras lições, revelar avança pelo botão **Próxima lição**). Dá para **pular o tutorial** e refazer depois pelo botão **?** (Como joga).
 
 ## Modos
 
 ### 📅 Diário
 - **10 posições**, com a **mesma seed para todo mundo naquele dia** (data em America/Sao_Paulo) — dá para comparar o resultado com os amigos sem desculpa de “minha seed foi mais difícil”.
-- **Sem teto de tempo:** um cronômetro conta para cima o tempo ativo de resolução — só enquanto a posição está aberta esperando seu lance e a aba está visível; pausa entre posições, na explicação, e com a aba oculta. No Diário, ele começa no seu primeiro gesto. O tempo final fica **registrado no resultado**, mas nunca corta o jogo: ler por que errou não custa nada.
+- **Sem teto de tempo:** um cronômetro conta para cima o tempo ativo de resolução — só enquanto a posição está aberta esperando seu lance e a aba está visível; pausa na celebração de ~900 ms ao resolver, depois de revelar (enquanto espera o botão **Próxima**) e com a aba oculta. No Diário, ele começa no seu primeiro gesto. A explicação da posição anterior fica visível na seguinte até o primeiro gesto, mas o cronômetro dessa posição já corre enquanto você lê — essa leitura conta no tempo ativo. O tempo final fica **registrado no resultado**, mas nunca corta o jogo.
 - A primeira vez que você completa o Diário de hoje é o **resultado oficial**; jogar de novo é treino e não sobrescreve o oficial. O arquivo traz **hoje e os 13 dias anteriores** jogáveis, marcados como treino.
 - No fim, um **resultado copiável** em texto puro (✓ limpa, ◐ resolvida com erro ou dica forte, ✕ revelada, com legenda e tempo), legível em qualquer lugar, sem depender de cor.
 

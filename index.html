@@ -38,7 +38,7 @@
 
       <section id="panelDaily" class="panel active" aria-label="Desafio diário">
         <h2>Desafio do dia</h2>
-        <p class="panel-lead">10 posições táticas do dia. Em cada uma, faça o lance certo no tabuleiro — algumas táticas continuam depois da resposta do adversário. Sem teto de tempo: o cronômetro só conta quanto você levou. Lance legal errado mostra a explicação, marca a falha e deixa tentar de novo na mesma posição — não encerra.</p>
+        <p class="panel-lead">10 posições táticas do dia. Em cada uma, faça o lance certo no tabuleiro — algumas táticas continuam depois da resposta do adversário. Sem teto de tempo: o cronômetro só conta quanto você levou. Lance legal errado mostra a explicação, marca a falha e deixa tentar de novo na mesma posição — não encerra. Ao fechar a tática, o jogo celebra rapidinho e avança sozinho para a próxima posição, sem botão de continuar; o botão <strong>Próxima posição</strong> só aparece depois de você revelar a solução. No fim das 10, aparece o resultado.</p>
         <p id="dailyDate" class="panel-lead"></p>
         <label class="field-label" for="dailyArchive">Dias anteriores</label>
         <select id="dailyArchive"></select>
@@ -48,7 +48,7 @@
 
       <section id="panelCycle" class="panel" aria-label="Modo ciclo" hidden>
         <h2>Ciclo</h2>
-        <p id="cycleInfo" class="panel-lead">As mesmas 30 posições táticas repetidas em ciclos cada vez mais rápidos: faça o lance certo em cada uma, em ordem embaralhada a cada ciclo — decorar a sequência não ajuda. Se fizer um lance legal errado, você vê a explicação, a posição fica marcada como falha e pode tentar de novo — não encerra ali. O objetivo é reconhecer o padrão e jogar mais rápido a cada volta.</p>
+        <p id="cycleInfo" class="panel-lead">As mesmas 30 posições táticas repetidas em ciclos cada vez mais rápidos: faça o lance certo em cada uma, em ordem embaralhada a cada ciclo — decorar a sequência não ajuda. Se fizer um lance legal errado, você vê a explicação, a posição fica marcada como falha e pode tentar de novo — não encerra ali. Ao fechar a tática, o jogo celebra rapidinho e avança sozinho para a próxima posição, sem botão de continuar; o botão <strong>Próxima posição</strong> só aparece depois de você revelar a solução. No fim do ciclo, aparece o resultado. O objetivo é reconhecer o padrão e jogar mais rápido a cada volta.</p>
         <button id="btnStartCycle" type="button" class="btn-primary">Começar o ciclo</button>
         <canvas id="cycleChart" width="520" height="160" aria-label="Gráfico do seu desempenho no ciclo"></canvas>
         <h3 class="panel-subtitle">Histórico</h3>
@@ -107,8 +107,8 @@
 
       <div class="board-actions" aria-label="Ações da posição">
         <button id="btnHint" type="button" title="Mostra uma dica sobre o lance certo; a dica de nível 2 custa o limpa da posição">Dica</button>
-        <button id="btnReveal" type="button" title="Mostra a solução completa da posição">Revelar solução</button>
-        <button id="btnNext" type="button" class="btn-primary" hidden disabled>Próxima posição</button>
+        <button id="btnReveal" type="button" title="Mostra a solução completa da posição; depois, use Próxima posição para avançar">Revelar solução</button>
+        <button id="btnNext" type="button" class="btn-primary" title="Avançar depois de revelar a solução; ao resolver, o jogo avança sozinho" hidden disabled>Próxima posição</button>
       </div>
 
       <section class="panel move-panel" aria-label="Lances feitos nesta posição">
@@ -145,7 +145,7 @@
       <ol class="tutorial-steps">
         <li><strong>Olho primeiro.</strong> Bata o olho na posição e procure a fraqueza: peça sem defesa, presa ou sobrecarregada. Cuidado com a isca defendida — peça atacada nem sempre está fraca; confira quem defende.</li>
         <li><strong>Faça o lance.</strong> Selecione a sua peça e clique na casa de destino — ou arraste a peça até lá. Se o peão chegar à última fileira, escolha a peça da promoção. Lance legal errado não encerra: você vê a explicação, a falha fica marcada e pode tentar de novo.</li>
-        <li><strong>A tática pode continuar.</strong> Depois do seu lance, o adversário pode responder e ser a sua vez de novo: ache a continuação até fechar a tática. Travou? Use <strong>Dica</strong> ou <strong>Revelar solução</strong> — mas a dica de nível 2 custa o limpa: a posição não conta mais como limpa.</li>
+        <li><strong>A tática pode continuar.</strong> Depois do seu lance, o adversário pode responder e ser a sua vez de novo: ache a continuação até fechar a tática. Fechou? O jogo celebra rapidinho e avança sozinho para a próxima posição — sem botão de continuar. Travou? Use <strong>Dica</strong> ou <strong>Revelar solução</strong> — mas a dica de nível 2 custa o limpa: a posição não conta mais como limpa. Se revelar a solução, aí sim clique em <strong>Próxima posição</strong> para avançar. No fim do conjunto, aparece o resultado.</li>
         <li><strong>No seu ritmo.</strong> No Diário não há teto de tempo: o cronômetro só conta quanto você levou. No teclado, setas ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> movem o cursor, <kbd>Enter</kbd> ou <kbd>Espaço</kbd> seleciona a peça e confirma a casa, e <kbd>Esc</kbd> cancela a seleção. Um lance de cada vez, sem pressa.</li>
       </ol>
       <button id="btnTutorialStart" type="button" class="btn-primary">Jogar o tutorial</button>
