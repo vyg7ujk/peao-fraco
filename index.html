@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Peão Fraco — bata o olho na posição e clique na peça fraca.">
+  <meta name="description" content="Peão Fraco — 10 posições táticas por dia: bata o olho, ache a fraqueza e faça o lance certo no tabuleiro.">
   <title>Peão Fraco</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -13,7 +13,7 @@
       <span class="brand-mark" aria-hidden="true">♟</span>
       <div class="brand-text">
         <h1>Peão Fraco</h1>
-        <p class="tagline">Bata o olho. Ache a peça fraca.</p>
+        <p class="tagline">Bata o olho. Ache a fraqueza. Faça o lance.</p>
       </div>
     </div>
 
@@ -25,7 +25,7 @@
       <button id="btnSound" type="button" aria-label="Ligar ou desligar o som" title="Som">Som</button>
       <button id="btnYouAreThis" type="button" aria-pressed="false" title="Marca as suas peças com o selo VOCÊ e moldura tracejada">EU SOU ESSE</button>
       <button id="btnContrast" type="button" aria-pressed="false" title="Alto contraste: casas preto e branco com padrão e letra nas peças">Contraste alto</button>
-      <button id="btnHelp" type="button" aria-label="Abrir ajuda" title="Ajuda">?</button>
+      <button id="btnHelp" type="button" aria-label="Como joga — abrir ajuda" title="Como joga">? Como joga</button>
     </div>
   </header>
 
@@ -38,6 +38,7 @@
 
       <section id="panelDaily" class="panel active" aria-label="Desafio diário">
         <h2>Desafio do dia</h2>
+        <p class="panel-lead">10 posições táticas do dia. Em cada uma, faça o lance certo no tabuleiro — algumas táticas continuam depois da resposta do adversário. Sem teto de tempo: o cronômetro só conta quanto você levou. Lance legal errado mostra a explicação, marca a falha e deixa tentar de novo na mesma posição — não encerra.</p>
         <p id="dailyDate" class="panel-lead"></p>
         <label class="field-label" for="dailyArchive">Dias anteriores</label>
         <select id="dailyArchive"></select>
@@ -47,7 +48,7 @@
 
       <section id="panelCycle" class="panel" aria-label="Modo ciclo" hidden>
         <h2>Ciclo</h2>
-        <p id="cycleInfo" class="panel-lead">Um conjunto representativo de 30 posições para medir seu olho: as mesmas 30 a cada ciclo, embaralhadas em ordem nova — decorar a sequência não ajuda. Errou, vê a explicação e segue.</p>
+        <p id="cycleInfo" class="panel-lead">As mesmas 30 posições táticas repetidas em ciclos cada vez mais rápidos: faça o lance certo em cada uma, em ordem embaralhada a cada ciclo — decorar a sequência não ajuda. Se fizer um lance legal errado, você vê a explicação, a posição fica marcada como falha e pode tentar de novo — não encerra ali. O objetivo é reconhecer o padrão e jogar mais rápido a cada volta.</p>
         <button id="btnStartCycle" type="button" class="btn-primary">Começar o ciclo</button>
         <canvas id="cycleChart" width="520" height="160" aria-label="Gráfico do seu desempenho no ciclo"></canvas>
         <h3 class="panel-subtitle">Histórico</h3>
@@ -83,14 +84,37 @@
       </section>
     </div>
 
-    <section class="board-column" aria-label="Tabuleiro">
+    <section class="board-column" aria-label="Tabuleiro — faça o lance">
       <div id="boardWrap">
-        <div id="board" role="grid" aria-label="Tabuleiro de xadrez: clique na peça fraca"></div>
+        <div id="board" role="grid" aria-label="Tabuleiro de xadrez: faça o lance tático — selecione uma peça e escolha a casa de destino"></div>
         <p id="boardCaption"></p>
+      </div>
+
+      <div id="promotionDialog" class="promotion-dialog" role="dialog" aria-modal="true" aria-labelledby="promotionTitle" hidden>
+        <div class="promotion-card">
+          <h2 id="promotionTitle">Promover o peão a…</h2>
+          <div class="promotion-choices">
+            <button type="button" class="promotion-choice" data-piece="q" aria-label="Promover a dama"><span aria-hidden="true">♕</span> Dama</button>
+            <button type="button" class="promotion-choice" data-piece="r" aria-label="Promover a torre"><span aria-hidden="true">♖</span> Torre</button>
+            <button type="button" class="promotion-choice" data-piece="b" aria-label="Promover a bispo"><span aria-hidden="true">♗</span> Bispo</button>
+            <button type="button" class="promotion-choice" data-piece="n" aria-label="Promover a cavalo"><span aria-hidden="true">♘</span> Cavalo</button>
+          </div>
+        </div>
       </div>
 
       <p id="message" aria-live="polite"></p>
       <p id="explanation"></p>
+
+      <div class="board-actions" aria-label="Ações da posição">
+        <button id="btnHint" type="button" title="Mostra uma dica sobre o lance certo; a dica de nível 2 custa o limpa da posição">Dica</button>
+        <button id="btnReveal" type="button" title="Mostra a solução completa da posição">Revelar solução</button>
+        <button id="btnNext" type="button" class="btn-primary" hidden disabled>Próxima posição</button>
+      </div>
+
+      <section class="panel move-panel" aria-label="Lances feitos nesta posição">
+        <h2 class="panel-subtitle">Lances</h2>
+        <ol id="moveList" class="move-list" aria-label="Lances feitos" aria-live="polite"></ol>
+      </section>
 
       <section id="resultPanel" class="panel result-panel" aria-label="Resultado" hidden>
         <h2>Resultado</h2>
@@ -102,14 +126,15 @@
       </section>
 
       <p class="keyboard-hint">
-        <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> movem o cursor ·
-        <kbd>Enter</kbd> confirma · ou clique direto na peça
+        <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> movem o cursor ·
+        <kbd>Enter</kbd> ou <kbd>Espaço</kbd> seleciona a peça / confirma a casa ·
+        <kbd>Esc</kbd> cancela a seleção · ou clique e arraste a peça
       </p>
     </section>
   </main>
 
   <footer>
-    <span>Peão Fraco — treino de olho para peça fraca.</span>
+    <span>Peão Fraco — treino tático: ache a fraqueza e faça o lance.</span>
     <a id="feedbackLink" href="#">Enviar feedback</a>
   </footer>
 
@@ -118,11 +143,13 @@
       <span class="tutorial-mark" aria-hidden="true">♟</span>
       <h2 id="tutorialTitle">Como joga</h2>
       <ol class="tutorial-steps">
-        <li><strong>Olho primeiro.</strong> Bata o olho na posição e procure a peça fraca: sem defesa, presa ou sobrecarregada.</li>
-        <li><strong>Cuidado com a isca defendida.</strong> Peça atacada nem sempre está fraca — se alguém defende, pode ser isca. Confira quem defende antes de clicar.</li>
-        <li><strong>No seu ritmo.</strong> Clique na peça ou use as setas e <kbd>Enter</kbd>. O rating conta seus acertos, não o relógio: um lance de cada vez, sem pressa.</li>
+        <li><strong>Olho primeiro.</strong> Bata o olho na posição e procure a fraqueza: peça sem defesa, presa ou sobrecarregada. Cuidado com a isca defendida — peça atacada nem sempre está fraca; confira quem defende.</li>
+        <li><strong>Faça o lance.</strong> Selecione a sua peça e clique na casa de destino — ou arraste a peça até lá. Se o peão chegar à última fileira, escolha a peça da promoção. Lance legal errado não encerra: você vê a explicação, a falha fica marcada e pode tentar de novo.</li>
+        <li><strong>A tática pode continuar.</strong> Depois do seu lance, o adversário pode responder e ser a sua vez de novo: ache a continuação até fechar a tática. Travou? Use <strong>Dica</strong> ou <strong>Revelar solução</strong> — mas a dica de nível 2 custa o limpa: a posição não conta mais como limpa.</li>
+        <li><strong>No seu ritmo.</strong> No Diário não há teto de tempo: o cronômetro só conta quanto você levou. No teclado, setas ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> movem o cursor, <kbd>Enter</kbd> ou <kbd>Espaço</kbd> seleciona a peça e confirma a casa, e <kbd>Esc</kbd> cancela a seleção. Um lance de cada vez, sem pressa.</li>
       </ol>
       <button id="btnTutorialStart" type="button" class="btn-primary">Jogar o tutorial</button>
+      <button id="btnTutorialSkip" type="button">Pular tutorial</button>
     </div>
   </div>
 

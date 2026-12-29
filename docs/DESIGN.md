@@ -1,340 +1,375 @@
-# Peão Fraco — Design da v1
+# Peão Fraco — Design
 
-> Documento final de game design, mecânicas, progressão, retenção, tutorial e falas.
+> Documento de game design, mecânicas, contrato de dados, progressão e tutorial.
 > PC primeiro, GitHub Pages, protótipo rápido. Nada aqui autoriza publicação: Daniel dá o ok final.
+> Regra de ouro deste documento: ele só promete o que o jogo joga. O que ainda não existe está marcado como **futuro** (§14), nunca descrito como pronto.
 
-## Correções pós-revisão (2026-12-29)
+## 0. A reforma — “É para fazer o lance” (2026-12-29)
 
-Documento alinhado ao código e às decisões finais do comandante; nenhuma regra nova foi inventada nesta rodada:
+Correção do Daniel, registrada como decisão central do jogo:
 
-- **Arquivo do Diário:** “para sempre” virou **últimos 14 dias jogáveis**; dias anteriores são expansão futura — a promessa da v1 é a janela implementada.
-- **Conquistas:** de 13 para as **9 da v1**, com as condições implementadas (§8); as outras 4 viraram expansão futura nomeada (§14) e não aparecem como faltantes.
-- **Tutorial/demo:** só as **3 posições dedicadas fora do banco avaliável** (olho, isca defendida, ritmo), nunca o banco inteiro — para proteger a estreia e o rating.
-- **EU SOU ESSE:** botão **separado do contraste alto**; selo “VOCÊ” + moldura nas peças do lado caçador, nunca só cor.
-- **Ciclo:** conjunto **curado representativo de 30** (dificuldade/temas variados, inclui torre fraca), ordem embaralhada com **seed do número do ciclo**; gráfico de barras com **símbolo + rótulo** por barra e **linha do recorde em texto**.
-- **Diário:** relógio de decisão **pausa na explicação**, seed do dia em **America/Sao_Paulo**, resultado copiável **✓/✕/—** com **tempo decimal** e **“(treino)”** em arquivo/replay; **timeout sem resposta não queima estreia**.
-- **Rating:** na tela, **“rating local (provisório)”**, com **piso 100**.
+> **“É para fazer o lance.”**
+
+A v1 pedia só clicar na peça fraca. Isso treinava o olho, mas parava um passo antes do xadrez de verdade. A reforma muda a ação central e mantém o resto do esqueleto:
+
+| | Antes | Agora |
+|---|---|---|
+| Ação do jogador | Clicar na peça fraca | **Fazer o lance tático no tabuleiro**: selecionar a peça e clicar/arrastar para a casa de destino |
+| Sequência | Uma posição, um clique | A tática pode continuar: o **adversário responde** e o jogador faz o lance seguinte, até fechar a solução |
+| Resposta da posição | Campo `weak` (casa da peça fraca) | **`solution` em UCI**, alternando jogador/adversário (§3) |
+| Erro de lance | — | Lance legal errado **explica o porquê, marca a posição como falhada e permite tentar de novo** (§2) |
+| Nome/tagline | “Bate o olho. Acha a peça fraca.” | **“Faça o lance”** — bate o olho, acha o peão fraco, faz o lance |
+| EU SOU ESSE | Marcava o lado caçador | Marca o **lado que o jogador joga** (lado a mover na posição) |
+
+O esqueleto que a reforma mantém, já nas regras decididas pelo comandante:
+
+- **Diário:** 10 posições, seed do dia igual para todo mundo, **sem teto de tempo** — cronômetro contando para cima, registrado no resultado (§5).
+- **Ciclo:** conjunto fixo de 30 posições repetido cada vez mais rápido; **recorde só com ≥ 27/30 limpas** (§6).
+- **Rating local Elo K=32 desde 1000, só na estreia** de cada posição, liquidado no primeiro erro, na dica nível 2 ou ao revelar — ou na conclusão limpa (§7).
+- **Dica nível 1 grátis; nível 2 custa o limpa. Revelar conta falha** (§2).
+- **Tutorial jogável de 4 lições**, com isca defendida e botão de pular, fora do banco avaliável (§4).
+- **11 conquistas** (§9), as reais de `js/game.js`.
+- **EU SOU ESSE** (selo “VOCÊ” + moldura) e **alto contraste** em botões separados (§12).
+- **Banco atual: 59 posições autorais validadas** (`pf2-001`…`pf2-059`), geradas por `tools/generate-positions.py` — nenhuma posição, texto ou nome de terceiros (§3, §13).
+
+O jogo já está publicado em https://vyg7ujk.github.io/peao-fraco/ — esta reforma só entra no ar depois do ok final do Daniel. Até lá, o link pode mostrar a versão anterior.
 
 ## 1. Conceito em 3 linhas
 
-Bate o olho no tabuleiro e clica na peça que está fraca — sem defensor, pendurada, pedindo para cair.
-Diário: 10 posições em 60 segundos, iguais para todo mundo naquele dia.
-Ciclo: as mesmas 30 posições, de novo e de novo, cada vez mais rápido, até o olho reconhecer antes da cabeça terminar de pensar.
+Bate o olho no tabuleiro, acha onde o outro lado está fraco — e faz o lance que pune.
+Diário: 10 posições por dia, iguais para todo mundo, com cronômetro contando e registrado no resultado — sem teto.
+Ciclo: as mesmas 30 posições, de novo e de novo, cada vez mais rápido, até o lance sair antes de a cabeça terminar de pensar.
 
-## 2. A decisão repetida central
+## 2. A mecânica — fazer o lance
 
 Toda posição faz a mesma pergunta, com roupa diferente:
 
-**Clico rápido no suspeito ou gasto meio segundo conferindo se tem defensor?**
+**Qual é o lance que pune a fraqueza — e eu já conferi o defensor antes de fazer?**
 
-- Clicar rápido demais: cai na isca — a peça parecia sozinha, mas tinha defensor escondido.
-- Conferir demais: acerta, mas o relógio cobra. No Diário, some o tempo; no Ciclo, o recorde escapa.
-- O jogo treina exatamente o método do Daniel: *“bato o olho e procuro o peão fraco”* — e depois confere, porque olho rápido sem conferência vira chute.
+- Fazer rápido demais: cai na isca — a peça parecia solta, mas tinha defensor escondido, e a captura perde material.
+- Conferir demais: acerta, mas o cronômetro registra. No Diário, o tempo vai para o resultado; no Ciclo, o recorde escapa.
+- O jogo treina o método do Daniel inteiro: *“bato o olho e procuro o peão fraco”*, confere — e agora **executa o lance**, que é onde a tática vira ponto.
 
-Não há cálculo de variante, não há engine, não há “melhor lance”. Uma posição, uma peça fraca, um clique. Errou, acabou aquela posição; acertou, próxima. A profundidade vem da repetição e da velocidade de reconhecimento, não de regra nova a cada tela.
+### Interação (mouse, toque e teclado equivalentes)
 
-### O que é “peça fraca” nesta v1
+- **Selecionar:** clique numa peça do lado que joga, ou arraste-a. A peça selecionada ganha moldura própria e as **casas legais** dela aparecem marcadas (forma própria para casa vazia, outra para captura — nunca só cor). Mostrar legalidade não entrega a solução: o desafio é escolher o lance certo entre os legais.
+- **Fazer o lance:** clique na casa de destino, ou solte a peça arrastada sobre ela. Clique-clique e arrastar são caminhos equivalentes; nenhum dos dois é obrigatório.
+- **Trocar de ideia:** clicar em outra peça própria troca a seleção; clicar na peça já selecionada ou apertar **Esc** cancela.
+- **Teclado:** setas/WASD movem o cursor casa a casa; **Enter/Espaço** seleciona a peça focada e, com peça selecionada, confirma o destino focado; **Esc** cancela a seleção. Cursor sempre visível.
+- **Promoção:** se o lance promove, abre o seletor de peça (Dama/Torre/Bispo/Cavalo), operável por mouse e teclado. A escolha faz parte do lance: promover para a peça errada é lance errado.
+- **Motor de lances legais próprio:** movimentos e capturas de todas as peças, xeque e cravadas (nunca deixar o rei em xeque), roque (direitos inferidos de rei/torre nas casas iniciais) e en passant gerado durante a sequência. O banco atual não usa roque nem en passant (§3) — o motor os aceita, mas nenhuma posição os exige.
 
-A resposta de cada posição é **uma única peça**, definida na autoria da posição e revisada uma a uma:
+### O que conta como limpa, falhada e nada
 
-- peça atacada e **sem defensor** suficiente; ou
-- peça **pendurada** (atacada e indefesa); ou
-- nos temas marcados, a peça cuja fraqueza é o tema da posição (ex.: torre pendurada, peça ao lado de rei exposto).
+A posição tem três desfechos, sempre com símbolo + texto, nunca só cor:
 
-Cada posição tem exatamente uma resposta aceita. Se uma posição admite duas respostas defensáveis, ela está errada e sai do conjunto — o jogador nunca perde por ambiguidade do autor. Posições-isca (suspeito defendido + outra peça realmente fraca) são um tema próprio e entram com essa etiqueta interna.
+- **Limpa (✓):** completou a `solution` sem lance legal errado, sem revelar e sem dica de nível 2. A dica de nível 1 não tira o limpa.
+- **Resolvida não limpa (◐):** completou a `solution`, mas errou um lance legal no caminho ou usou a dica de nível 2.
+- **Revelada/falha (✕):** usou **Revelar solução**. Conta como falha, não como resolvida.
 
-## 3. Primeiros 30 segundos — tutorial jogando, sem manual
+E cada gesto cai num destes casos:
 
-A página abre **direto no tabuleiro**. Nada de tela de boas-vindas, texto de regras ou vídeo. Na primeira visita, o tutorial usa **3 posições dedicadas, fora do banco avaliável** — uma para o olho, uma de isca defendida e uma de ritmo; elas não contam tempo, não contam rating, não queimam estreia e não entram em recorde nenhum. A demonstração/tutorial usa **só essas 3 posições, nunca o banco inteiro**: mostrar o banco antes de jogar queimaria estreias e esvaziaria o rating local. Dá para pular com um clique discreto (“já sei, pula”) e refazer depois em **Como joga**. Quem já jogou abre direto no Diário do dia.
+- **Lance certo:** é exatamente o próximo lance do jogador na `solution`. Se a solução continua, o **adversário responde automaticamente** (lance seguinte da `solution`) e o tabuleiro espera o próximo lance do jogador. Completar a solução inteira fecha a posição.
+- **Lance legal errado:** **não é aplicado** no tabuleiro e **não encerra** a posição. O jogo explica o porquê aquele lance não resolve (não é mate, a peça fraca escapa, a captura perde material para o defensor, deixa a própria peça pendurada, não cria o garfo/cravada/espeto do tema…) sem entregar o lance certo, **marca a posição como falhada** (não conta mais como limpa) e o jogador **tenta de novo** da mesma posição, quantas vezes precisar, até fechar a tática ou revelar. Vale igual errando no segundo ou terceiro lance da sequência.
+- **Lance ilegal:** não é resposta. O jogo diz por que é ilegal (casa ocupada por peça sua, rei em xeque, peça cravada, peça não se move assim) e nada muda — sem punição, sem marca de falha. Errar a regra não é errar a tática.
+- **Selecionar peça do adversário ou casa vazia sem seleção:** só uma mensagem orientando. Não é erro, não é chute.
+- **Dica nível 1 (grátis):** mostra o texto `hint` da posição. Não custa o limpa.
+- **Dica nível 2 (custa o limpa):** aponta e seleciona a peça do lance certo esperado; achar o destino continua com o jogador. A partir daí a posição não conta mais como limpa, mesmo fechando sem errar.
+- **Revelar:** anima a solução restante lance a lance, mostra tema, explicação e solução em notação, e conta como **falha** (✕).
 
-Textos exatos, na ordem:
+### Cronômetro
 
-### Passo 1 — o olho (0–10s)
+- Sem teto nos dois modos: o cronômetro **conta para cima** e o tempo ativo total fica **registrado no resultado**.
+- **Tempo ativo:** só conta com a posição aberta esperando lance do jogador e a aba visível. **Pausa** entre posições (durante a explicação) e com a aba oculta. Ler por que errou nunca custa tempo — senão o jogo ensinaria a não ler.
+- No Diário, o cronômetro só começa no primeiro gesto do jogador; no Ciclo, começa com o ciclo. No tutorial, o tempo é livre e não é registrado.
 
-Tabuleiro na tela, uma peça claramente pendurada. Acima do tabuleiro, só isto:
+## 3. Contrato de dados das posições
 
-> **Bate o olho. Quem tá pendurado?**
-> Clica na peça fraca.
+Banco atual: **59 posições autorais validadas**, ids `pf2-001` a `pf2-059`, dificuldade 620–1750, em `js/positions.js` (`window.PEAO_POSITIONS`). Temas atuais: Mate em 1 (8), Garfo de cavalo (8), Mate de corredor (6), Promoção (6), Espeto (6), Mate em 2 (6), Peão fraco (4), Torre fraca (4), Rei exposto (4), Peça pendurada (3), Defensor cravado (2) e Cravada (2). Jogador de pretas em 24 delas.
 
-- **Acertou:** a peça ganha ✓ + o texto “sem defensor” e aparece: **“Isso. Bateu o olho, achou.”** Botão: **Próxima**.
-- **Errou:** a peça clicada ganha ✕, a certa ganha ✓, e aparece a explicação da posição, ex.: **“Essa tinha defensor. A fraca era o peão — ninguém cuidando dele.”** Botão: **Próxima**. Sem punição, sem “tente de novo até acertar”: errou, entendeu, anda.
+Cada posição é um objeto com estes campos — e só estes:
 
-### Passo 2 — a isca (10–20s)
+```js
+{
+  "id": "pf2-009",             // único, estável; nunca reutilizar id de posição removida
+  "difficulty": 880,           // rating da posição, usado no Elo da estreia (§7)
+  "theme": "Peça pendurada",   // tema único da posição
+  "turn": "w",                 // lado a mover = lado do jogador ('w' | 'b')
+  "pieces": [                  // peças no tabuleiro, sem FEN
+    {"sq": "e8", "type": "k", "color": "b"},
+    {"sq": "c6", "type": "r", "color": "b"},
+    {"sq": "e5", "type": "n", "color": "w"}
+    // ... type: 'k'|'q'|'r'|'b'|'n'|'p'; sq: casa 'a1'..'h8'
+  ],
+  "solution": ["e5c6"],        // UCI, alternando jogador/adversário (ver abaixo)
+  "explanation": "A torre está sem defensor e ao alcance do cavalo: captura limpa.",
+  "hint": "Procure peça valiosa sem defensor ao alcance das suas."
+}
+```
 
-Posição com um suspeito óbvio **defendido** e outra peça realmente fraca. Texto:
+Regras do contrato:
 
-> **Nem todo suspeito tá sozinho.**
-> Confere o defensor antes de clicar.
+- **`pieces` + `turn`** são a fonte da verdade da posição. Não há FEN nem campo `weak`: a peça fraca é a que a tática pune, não um dado separado. `turn` é sempre o lado do jogador, e o tabuleiro abre orientado para esse lado.
+- **`solution`** é a sequência completa em **UCI** (`e5c6`, promoção com sufixo: `b7a8q`), **alternando jogador e adversário**: `solution[0]` é lance do jogador, `solution[1]` é a resposta do adversário, `solution[2]` é do jogador, e assim por diante. Portanto o comprimento é **sempre ímpar** (≥ 1; no banco atual, 1 ou 3): a sequência começa e termina com lance do jogador.
+- A resposta do adversário na `solution` é a defesa que a posição pressupõe. O jogador nunca escolhe pelo adversário: ela é jogada automaticamente quando o lance anterior está certo.
+- **`theme`** é um só por posição e alimenta conquistas e a explicação ao fechar/revelar.
+- **`difficulty`** é o rating da posição para o Elo; não aparece na tela antes de a posição fechar.
+- **`explanation`** é uma frase da autoria, dizendo o porquê da tática; aparece ao fechar ou revelar, junto do tema e da solução em notação. “Você errou” sem dizer o quê não entra.
+- **`hint`** é o texto da dica de nível 1 (§2). A dica de nível 2 não é dado: o jogo aponta a peça do lance esperado da `solution`.
+- As 4 posições do **tutorial** (§4) vivem embutidas em `js/game.js`, fora do banco, com ids próprios (`tut-1`…) e um campo extra `lesson`; nunca contam rating, estreia ou recorde.
+- Roque e en passant não são gerados: nenhum template os usa, então gerador e validador os ignoram. Posição que um dia os exija precisa primeiro estender o contrato (direitos de roque / casa de en passant), não só entrar no banco.
 
-- **Acertou:** **“Boa. Não caiu na isca.”**
-- **Errou clicando na isca:** **“Caiu na isca. Tinha defensor escondido — a fraca era a outra.”**
+### Geração e validação por código
 
-### Passo 3 — velocidade com conferência (20–30s)
+- `python3 tools/generate-positions.py` (especialista .py, sem dependências) gera `js/positions.js` a partir de **templates paramétricos autorais** — nenhum dataset externo. Correção de posição nasce no template e regenera o banco; `js/positions.js` não se edita à mão.
+- `node tools/validate-positions.mjs` (especialista .js) confere o banco inteiro e sai com erro se algo falhar:
+  - ids únicos no padrão `pf2-*` e campos obrigatórios presentes, nos tipos certos;
+  - posição legal: os dois reis presentes, quem não joga não está em xeque impossível, peão fora da primeira/última casa, casas sem duplicar;
+  - `solution` com comprimento ímpar e **cada lance UCI legal** na posição em que é jogado, aplicando a sequência inteira — incluindo sufixo de promoção;
+  - o desfecho da tática: mate, ganho líquido de material ou promoção a dama, conforme o tema;
+  - **unicidade prática do primeiro lance**: nenhum outro primeiro lance legal atinge o mesmo desfecho pelos critérios automatizáveis — se atinge, a posição é ambígua e sai ou é refeita. O jogador nunca perde por ambiguidade do autor;
+  - robustez da resposta do adversário prevista na `solution`.
 
-Posição limpa, sem isca. Texto:
+Limite honesto: gerador e validador provam legalidade, alternância, desfecho e unicidade pelos critérios do tema — não substituem a revisão humana uma a uma de que a posição é justa, temática e bem explicada. Posição que admite duas respostas defensáveis está errada, mesmo que o código não pegue.
 
-> **Agora no seu ritmo.**
-> Confia no olho, mas confere.
+## 4. Tutorial jogável — aprender fazendo o lance
 
-- **Acertou:** **“Pronto. É só isso — o difícil é fazer rápido.”**
-- **Errou:** explicação da posição, no mesmo formato curto dos passos anteriores.
+A página abre no **tutorial jogável**. Na primeira visita, um cartão “Como joga” dispensável (não modal: o jogo continua jogável atrás dele) resume as regras, com **Jogar o tutorial** e **Pular tutorial**. Quem pula vai direto aos modos; o botão **?** reabre o cartão a qualquer momento para refazer.
 
-### Fechamento do tutorial
+São **4 lições**, em posições dedicadas fora do banco avaliável — não contam tempo, não contam rating, não queimam estreia e não entram em recorde. Usar o banco no tutorial queimaria estreias e esvaziaria o rating: proibido.
 
-> **Diário: 10 posições em 60s. O relógio só anda depois do primeiro clique.**
-> **Ciclo: 30 posições, repetindo até baixar seu tempo.**
+1. **Selecionar e capturar** — peça claramente pendurada: selecionar a própria peça e clicar na casa de destino (ou arrastar, ou setas + Enter) para capturar.
+2. **A isca defendida** — suspeito óbvio **defendido** e outra fraqueza real punível: conferir o defensor antes de fazer o lance; capturar a isca explica por que ela tinha defensor.
+3. **Fazer o lance** — mate em 1: o rei preso atrás dos próprios peões e o lance que fecha.
+4. **A tática continua** — tática de dois lances do jogador, com resposta do adversário no meio: fazer, ver a resposta e fechar a sequência.
 
-Botões: **Começar o Diário** · **Ir pro Ciclo**
+Nas lições valem as mesmas regras do jogo: lance legal errado explica o porquê e deixa tentar de novo, dica e revelar funcionam — sem punição nenhuma, porque tutorial não vale rating. Ao fechar uma lição, **Próxima lição** avança; na última, dá para recomeçar o tutorial ou ir aos modos pelas abas Diário/Ciclo.
 
-Em algum canto visível do tabuleiro, desde o tutorial, fica o botão **EU SOU ESSE** (ver §11), **separado do botão de contraste alto**: ele marca com o selo de texto **“VOCÊ”** + moldura as peças do **lado caçador** (a cor oposta à da peça fraca), nunca só com cor, para ninguém gastar o “trabalho mental de eu sou esse” no meio da pressa. No tutorial, uma linha só, sem interromper o jogo:
+Junto ao tabuleiro, desde o tutorial, ficam os botões **EU SOU ESSE** e **alto contraste**, separados um do outro (§12).
 
-> Perdeu de vista quem é você? Botão **EU SOU ESSE** marca o lado caçador.
+Regras do tutorial: texto de lição curto, nenhuma frase explica xadrez do zero, nenhum sermão sobre disciplina ou “jogue todo dia”. Se a pessoa entendeu fazendo o lance, o tutorial funcionou.
 
-Regras do tutorial: nenhum texto passa de duas linhas; nenhuma frase explica xadrez do zero (quem abre o jogo já sabe o que é uma peça); nenhum sermão sobre treino, disciplina ou “jogue todo dia”. Se a pessoa entendeu clicando, o tutorial funcionou.
-
-## 4. Modo Diário — regras exatas
+## 5. Modo Diário — regras exatas
 
 | Item | Regra |
 |---|---|
-| Posições | 10, uma por vez |
-| Tempo | 60 segundos no total, contando só tempo de decisão (ver abaixo) |
+| Posições | 10, uma por vez, distintas, sorteadas do banco pela seed do dia |
+| Tempo | **Sem teto.** Cronômetro contando para cima o tempo ativo (§2), começando no primeiro gesto; o tempo final fica registrado no resultado |
 | Seed | Igual para todo mundo no mesmo dia: derivada da data (`AAAA-MM-DD`, fuso America/Sao_Paulo) por gerador determinístico; mesma seed ⇒ mesmas 10 posições, na mesma ordem |
-| Seleção | 10 posições distintas sorteadas do banco pela seed, sem repetir posição no mesmo dia |
-| Relógio | Parado até o **primeiro clique** da primeira posição; pausa durante cada explicação de acerto/erro e retoma na posição seguinte |
-| Clique | Um clique por posição. Clicou, resolveu: acerto ou erro, sem desfazer |
-| Fim do tempo | Se os 60s acabarem com posição aberta, ela e as restantes contam como **sem resposta** (— no resultado) e o Diário encerra. Posição sem resposta por timeout **não queima a estreia**: não muda rating e continua estreia na próxima vez que aparecer |
-| Tentativa oficial | A **primeira** vez que o Diário de um dia é jogado até o fim é o resultado oficial daquele dia. Jogar de novo (replay) é treino, marcado **(treino)** no resultado copiável: não sobrescreve o oficial |
-| Arquivo | Na v1, os **últimos 14 dias** ficam jogáveis, com a seed de cada dia. Dias anteriores a essa janela são **expansão futura** (§14), não promessa da v1. Resultado de arquivo é marcado como **(treino)** e nunca vira “resultado de hoje” |
-| Rating | Só muda em posição **estreia** (ver §6), inclusive jogando arquivo — estreia é estreia, venha de onde vier. Timeout sem resposta não queima estreia (ver acima) |
+| Lance | Lance legal errado explica, marca falhada e permite tentar de novo (§2); lance ilegal não conta; dica nível 1 grátis, nível 2 custa o limpa; revelar conta falha |
+| Resultado do dia | Limpa ✓ / resolvida não limpa ◐ / revelada ✕ por posição, contagem de limpas e resolvidas, tempo ativo registrado |
+| Tentativa oficial | A **primeira** vez que o Diário de hoje é completado é o resultado oficial salvo. Replay é treino, marcado **(treino)**, e não sobrescreve o oficial |
+| Arquivo | Seletor com **hoje e os 13 dias anteriores**, cada um com a seed do seu dia; jogar dia anterior é treino. Dias mais antigos são expansão futura (§14) |
+| Rating | Só muda em posição **estreia** (§7), inclusive jogando arquivo — estreia é estreia, venha de onde vier |
 
 ### Resultado copiável
 
-Ao fim do Diário, um botão **Copiar resultado** gera texto puro, com símbolo **e** texto — nunca só cor:
+Botão **Copiar resultado** gera texto puro, com símbolo **e** legenda em texto — nunca só cor:
 
 ```text
-Peão Fraco — 29/12
-9/10 em 47,3s
-✓✓✕✓✓✓✓✓✓✓
+Peão Fraco — Diário 29/12
+✓✓◐✓✓✓✓✕✓✓ 8/10 limpas · 9 resolvidas em 1:47
+✓ limpa · ◐ resolvida com erro · ✕ revelada
+rating local: 1042
 ```
 
-- ✓ = acertou, ✕ = errou, — = sem resposta (tempo acabou).
-- Tempo sempre com **decimal** (ex.: `47,3s`), igual no oficial, no arquivo e no replay.
-- Quem cola em qualquer lugar lê o resultado sem precisar enxergar cor nenhuma.
-- Resultado de arquivo **e de replay** sai identificado com **(treino)**: `Peão Fraco — arquivo 24/12 (treino)`; o replay do dia também leva `(treino)`, para nunca passar por resultado oficial.
-- O texto não leva link forçado, propaganda nem “jogue você também”. Quem quiser, pergunta onde é.
+- ✓ = limpa, ◐ = resolvida com erro ou dica de nível 2, ✕ = revelada (falha).
+- Tempo ativo registrado no formato `m:ss` (ou `h:mm:ss`), igual no oficial, no arquivo e no replay.
+- Arquivo e replay saem identificados com **(treino)**, para nunca passar por resultado oficial.
+- Conquista nova, quando houver, entra no texto. Sem link forçado nem propaganda: quem quiser, pergunta onde é.
 
-## 5. Modo Ciclo — regras exatas
+## 6. Modo Ciclo — regras exatas
 
-O Ciclo é a ideia do Daniel: repetir o mesmo conjunto até o reconhecimento ficar automático.
-
-| Item | Regra |
-|---|---|
-| Conjunto | **30 posições fixas, conjunto curado representativo** do banco — dificuldade e temas variados, **incluindo torre fraca** —, as mesmas em todo ciclo. É o conjunto que se aprende de cor pelo olho, não pela ordem |
-| Ordem | Embaralhada a cada ciclo **com seed derivada do número do ciclo** (mesmo número ⇒ mesma ordem, reproduzível), para medir reconhecimento da posição — não memória da sequência |
-| Tempo | **Tempo ativo**: soma só o tempo de decisão de cada posição. Pausa na explicação de acerto/erro, pausa entre posições. Ler a explicação nunca piora o tempo |
-| Clique | Um clique por posição, igual ao Diário. Errou, a posição encerra e a explicação aparece com o relógio pausado |
-| Fim do ciclo | Ao resolver as 30: tempo ativo total, acertos/30 e comparação com o recorde |
-| Recorde | Só conta ciclo com **≥ 27/30 acertos**. Recorde é o **menor tempo ativo** entre os ciclos válidos. Ciclo abaixo de 27/30 entra no histórico, marcado “não valeu pro recorde”, e não substitui recorde nenhum |
-| Meta | A meta do próximo ciclo é sempre a mesma e é do próprio jogador: **baixar o próprio tempo** mantendo ≥ 27/30. Ex.: “baixar de 3:12 para 2:53” |
-| Rating | Posição repetida **não** muda rating (ver §6). No Ciclo, o que melhora é tempo e acerto |
-
-### Gráfico de evolução
-
-- Uma **barra por ciclo concluído**: altura = tempo ativo, na ordem do número do ciclo.
-- Cada barra leva **símbolo + rótulo em texto** (ex.: ● “válido ≥ 27/30”, ○ “abaixo de 27”), nunca só cor.
-- **Linha do recorde** atravessando o gráfico, com o valor do recorde **em texto** junto à linha (ex.: “recorde: 2:53”).
-- Abaixo do gráfico, a mesma informação em **tabela de texto** (ciclo, tempo, acertos, valeu/não valeu) — gráfico bonito não pode ser a única forma de ler o próprio progresso.
-- Histórico completo fica salvo localmente; nada some por ficar velho.
-
-## 6. Rating local — Elo, K=32, só na estreia
-
-Na tela, sempre escrito **“rating local (provisório)”**. Nunca “rating” pelado, nunca comparado com rating de outro site.
+O Ciclo é a ideia do Daniel: repetir o mesmo conjunto até o reconhecimento — e o lance — ficarem automáticos.
 
 | Item | Regra |
 |---|---|
-| Começo | 1000 |
-| Fórmula | Elo clássico: esperado = 1 / (1 + 10^((rating_da_posição − seu_rating) / 400)); variação = **K × (resultado − esperado)**, com **K = 32** |
-| Resultado | 1 se acertou, 0 se errou. Sem meio-ponto |
-| Rating da posição | Definido na autoria, pela dificuldade esperada da posição; não aparece antes do clique |
-| Tempo | **Fora da fórmula.** Rápido ou lento, acerto vale o mesmo. Velocidade se mede no Ciclo, não aqui |
-| Arredondamento | Variação arredondada para inteiro; **piso 100** — rating nunca abaixo de 100 |
-| Quando muda | **Só na estreia de cada posição** — a primeira vez que aquela posição aparece para aquele jogador, em qualquer modo, **com clique**. Timeout sem resposta não queima estreia; as 3 posições dedicadas do tutorial estão fora do banco avaliável e nunca mexem no rating |
+| Conjunto | **30 posições fixas** do banco: amostra determinística e representativa (uniforme ao longo da dificuldade, desempate por id) — com o mesmo banco, são sempre as mesmas 30 |
+| Ordem | Embaralhada a cada ciclo **com seed derivada do número do ciclo** (mesmo número ⇒ mesma ordem, reproduzível), para medir reconhecimento da posição, não memória da sequência |
+| Tempo | **Tempo ativo total** contando para cima (§2): pausa entre posições, na explicação e com a aba oculta |
+| Lance | Igual ao Diário: lance legal errado explica, marca falhada e permite tentar de novo; dica nível 1 grátis, nível 2 custa o limpa; revelar conta falha |
+| Fim do ciclo | Ao fechar as 30: limpas/30, resolvidas, tempo ativo total e comparação com o recorde |
+| Recorde | Só vale ciclo com **≥ 27/30 limpas**. Recorde é o **menor tempo ativo** entre os ciclos válidos. Abaixo de 27 limpas entra no histórico marcado como não válido para recorde |
+| Meta | Sempre do próprio jogador: **baixar o próprio tempo** mantendo ≥ 27/30 limpas. Ex.: “baixar de 3:12 para 2:53” |
+| Rating | Posição repetida **não** muda rating (§7). No Ciclo, o que melhora é tempo e limpa |
+
+### Gráfico e histórico
+
+- **Gráfico de barras** em canvas: uma barra por ciclo concluído, altura = tempo ativo, na ordem do número do ciclo.
+- Cada barra leva **símbolo + número em texto** sobre ela (★ recorde, ✓ vale, ✕ não vale, com as limpas/total), nunca só cor.
+- **Linha tracejada do recorde** com o valor **em texto** junto (ex.: “★ recorde: 2:53 (ciclo 4)”).
+- O canvas tem `aria-label` com resumo em texto (nº de ciclos, último ciclo, recorde).
+- Abaixo, a **lista de histórico em texto**: cada ciclo com limpas/total, resolvidas, tempo, data e se valeu ou não para o recorde, com ★ no recorde atual.
+- Histórico completo salvo localmente; nada some por ficar velho.
+
+Não há tabela equivalente ao gráfico: a lista de histórico é o equivalente em texto atual. Tabela do gráfico é item **futuro** (§14), não promessa atual.
+
+## 7. Rating local — Elo K=32 desde 1000, só na estreia
+
+Na tela, sempre **“rating local (provisório)”**. Nunca “rating” pelado, nunca comparado com rating de outro site.
+
+| Item | Regra |
+|---|---|
+| Começo | **1000** |
+| Fórmula | Elo clássico contra a `difficulty` da posição: esperado = 1 / (1 + 10^((difficulty − seu_rating) / 400)); variação = **K × (resultado − esperado)**, **K = 32** |
+| Resultado | 1 só na **conclusão limpa**; 0 em qualquer outro desfecho (erro, dica nível 2 ou revelar). Sem meio-ponto, sem crédito parcial |
+| Quando liquida | **Só na estreia** de cada posição — a primeira vez que ela vale rating, em qualquer modo. A liquidação acontece no **primeiro evento que decide**: no **primeiro lance legal errado**, na **dica de nível 2** ou ao **revelar**, liquida como derrota na hora; na **conclusão limpa**, liquida como vitória. Liquidada uma vez, abandonar a posição depois não desfaz |
+| O que não liquida | Lance ilegal, dica de nível 1, selecionar peça adversária/casa vazia e as 4 lições do tutorial nunca mexem no rating |
+| Tempo | **Fora da fórmula.** Rápido ou lento, fechar limpa vale o mesmo. Velocidade se mede no Ciclo |
+| Arredondamento e piso | Variação arredondada para inteiro; **piso 100**. A variação (+12/−9) e o novo rating aparecem na tela |
+| Repetição | Posição já estreada nunca muda o rating de novo — a tela avisa que aquela posição o jogador já conhecia |
 
 ### Por que “só na estreia” é a regra honesta
 
-- Se posição repetida desse rating, bastava farmar o próprio Ciclo: na décima repetição a pessoa já sabe a resposta de cor, e o rating subiria sem o olho ter melhorado em posição nova nenhuma.
-- Separando as coisas, cada número mede uma coisa só: **rating mede leitura de posição nova; tempo de ciclo mede reconhecimento de posição conhecida.** Misturar os dois estraga os dois.
-- Sem backend, não existe calibração entre pessoas: o rating compara o jogador de hoje com o jogador de ontem, e a tela diz isso (“rating local e provisório”). Prometer mais que isso seria mentira com número bonito.
-- Consequência aceita e dita na interface: quando as posições do banco acabarem as estreias, o rating para de mexer até entrar posição nova. Isso é o sistema sendo honesto, não um bug.
+- Se posição repetida desse rating, bastava farmar o próprio Ciclo: na décima volta a pessoa já sabe o lance de cor, e o rating subiria sem melhorar em posição nova nenhuma.
+- Liquidar no primeiro erro (e não só ao fechar) impede “tentar até acertar” virar vitória de rating: a posição pode ser resolvida depois para aprender, mas a estreia já foi decidida.
+- Cada número mede uma coisa só: **rating mede leitura de posição nova; tempo de ciclo mede reconhecimento de posição conhecida.** Misturar os dois estraga os dois.
+- Sem backend, não há calibração entre pessoas: o rating compara o jogador de hoje com o de ontem, e a tela diz isso. Prometer mais seria mentira com número bonito.
+- Consequência aceita e dita na interface: quando as estreias do banco acabarem, o rating para de mexer até entrar posição nova. Isso é o sistema sendo honesto, não um bug.
 
-## 7. Acerto, erro e explicação
+Save versionado (v2) em localStorage: migra rating, preferências, conquistas e dias jogados do save v1; como os ids atuais são `pf2-*`, todas as posições do banco estreiam no rating mesmo com save antigo migrado.
 
-O feedback é imediato, curto e sempre no mesmo formato, nos dois modos:
+## 8. Acerto, erro e explicação
 
-- **Acerto:** ✓ na peça + frase curta de confirmação + o motivo em poucas palavras. Ex.: “✓ Isso. Cavalo sem defensor.”
-- **Erro:** ✕ na peça clicada, ✓ na peça certa + **uma frase** explicando. Ex.: “✕ Essa tinha defensor. A fraca era o cavalo, sem ninguém cuidando.”
-- **Sem resposta (tempo do Diário):** marca própria (—) + “O tempo acabou nessa.” Sem bronca e **sem queimar a estreia** da posição.
-- O relógio **pausa** durante a explicação nos dois modos. Ler por que errou nunca custa tempo — senão o jogo ensinaria a não ler.
-- A explicação vem da autoria da posição (uma frase por posição, revisada junto com ela), não de texto genérico. “Você errou” sem dizer o quê não ensina nada e não entra.
-- Avançar é clique/tecla do jogador (**Próxima**), sem avanço automático cronometrado: quem quer olhar o tabuleiro mais um pouco, olha.
+Feedback imediato, curto, sempre no mesmo formato, nos dois modos:
 
-## 8. Progressão e conquistas
+- **Lance certo parcial:** ✓ + notação do lance + “Ele responde…”, e depois da resposta, “Sua vez de novo: ache a continuação da tática.”
+- **Lance legal errado:** ✕ + **por que aquele lance não resolve** (§2), sem mostrar o lance certo, + aviso de que a posição ficou marcada como falhada e é para tentar de novo. O lance errado não é aplicado no tabuleiro.
+- **Lance ilegal:** 🚫 + por que é ilegal + “Sem punição — tente outro lance.”
+- **Dica nível 1:** 💡 + texto `hint` da posição, grátis. **Nível 2:** 💡 + peça do lance certo apontada e selecionada, custando o limpa.
+- **Fechou limpa:** ✓ “Tática fechada, sem erro!” + variação de rating quando é estreia. **Fechou não limpa:** ✓ “Tática fechada — mas com erro no caminho, então conta como falhada.” **Revelou:** 👁 + sequência animada + “Era essa a tática.”
+- Ao fechar ou revelar, aparece a **explicação da autoria**: tema + `explanation` + solução em notação. A explicação vem da posição (§3), não de texto genérico.
+- Cronômetro **pausado** durante a explicação nos dois modos.
+- Avançar é clique/tecla do jogador (**Próxima posição** / **Ver resultado**), sem avanço automático cronometrado.
 
-Progressão da v1 são três trilhos, todos do próprio jogador contra ele mesmo:
+Os textos são **fixos** por situação — não há falas rotativas. Rotação de falas é item **futuro** (§14).
 
-1. **Rating local** subindo nas estreias (§6).
-2. **Tempo de ciclo** descendo com ≥ 27/30 (§5).
-3. **Conquistas e dias jogados acumulados** — contador de dias diferentes em que jogou, que **nunca reseta** (ver §9 de retenção: acumula, não pune).
+## 9. Progressão e conquistas
 
-Sem XP, sem moeda, sem nível que trava conteúdo. Os dois modos estão abertos desde o primeiro minuto.
+Três trilhos, todos do jogador contra ele mesmo: **rating local** nas estreias (§7), **tempo de ciclo** descendo com ≥ 27/30 limpas (§6) e **conquistas + dias jogados acumulados** (contador que nunca reseta). Sem XP, sem moeda, sem nível que trava conteúdo; os dois modos abertos desde o primeiro minuto.
 
-### Conquistas (condição exata)
+As conquistas são **11**, exatamente as de `ACHIEVEMENTS` em `js/game.js`:
 
-As conquistas da v1 são **9** — as implementadas:
-
-| Conquista | Condição |
+| Conquista | Condição (como está no jogo) |
 |---|---|
-| **Bati o olho** | Primeiro acerto (a primeira posição acertada) |
-| **10/10 sem sofrer** | Fechar o Diário **oficial** com 10/10 dentro dos 60s — arquivo e replay (treino) não contam |
-| **Tá pouco, sofre mais** | Errar 3 posições seguidas e mesmo assim terminar o modo (Diário ou Ciclo) |
-| **The rooooook!!!** | Acertar uma **torre fraca** |
-| **Rei pelado** | Acertar um **rei fraco** |
-| **Loop fechado** | Completar o primeiro Ciclo inteiro (30 posições resolvidas) |
-| **Metade do tempo** | Registrar um ciclo com tempo ativo ≤ 50% do **primeiro ciclo** |
-| **Rating 1200** | Rating local (provisório) chegar a 1200 |
-| **Rating 1400** | Rating local (provisório) chegar a 1400 |
+| **Bati o olho** | Resolver a primeira posição sem erro |
+| **10/10 sem sofrer** | Fechar o Diário **oficial** com as 10 posições limpas — arquivo e replay não contam |
+| **Tá pouco, sofre mais** | Falhar em 3 posições seguidas e continuar jogando |
+| **The rooooook!!!** | Resolver limpa uma posição cuja solução começa com lance de torre |
+| **Rei pelado** | Resolver limpa uma posição de mate |
+| **Volta por cima** | Resolver uma posição depois de errar o lance |
+| **Olho quente** | 5 posições limpas seguidas |
+| **Loop fechado** | Completar 1 ciclo inteiro (30 posições) |
+| **Metade do tempo** | Terminar um ciclo em até metade do tempo do primeiro |
+| **Rating 1200** | Chegar a 1200 de rating local |
+| **Rating 1400** | Chegar a 1400 de rating local |
 
-As outras 4 — **Não caiu na isca**, **Ciclo que vale**, **Arquivo vivo** e **Sete dias de olho** — são **expansão futura nomeada** (§14): não são da v1 e não aparecem na tela como faltantes.
+Conquista desbloqueada aparece na lista de conquistas e é anunciada no resultado copiável da sessão; nenhuma exige dia, horário ou sequência de dias. Conquistas novas só entram com nome + condição implementados no jogo e nesta tabela ao mesmo tempo — nada de conquista “faltante” que o jogo não concede.
 
-Conquista desbloqueada aparece uma vez, com nome + condição em texto, e fica listada numa tela simples (desbloqueadas e faltantes, com a condição visível — nada de conquista secreta para forçar clique). Nenhuma conquista exige jogar em dia específico, horário específico ou sequência de dias.
+## 10. Retenção honesta
 
-## 9. Retenção honesta
+**Por que voltar amanhã:** baixar o próprio tempo de ciclo; Diário novo com seed do dia e resultado copiável para comparar; rating subindo em posição nova; arquivo de 14 dias (hoje + 13 anteriores) para o dia perdido, sem pressa.
 
-### Por que a pessoa volta amanhã
+**O que NÃO fazemos (regra, não promessa):**
 
-- **Baixar o próprio tempo:** “ontem fechei o ciclo em 3:12; hoje quero 2:53.” A meta é concreta, é dela, e o gráfico mostra se está chegando.
-- **Diário novo:** 10 posições novas na seed do dia — e o resultado copiável para comparar com quem jogou o mesmo dia, sem ranking nem humilhação pública.
-- **Rating subindo em posição nova:** prova de que o olho melhorou de verdade, não de que decorou o conjunto.
-- **Arquivo dos últimos 14 dias:** perdeu um dia? Ele continua jogável dentro da janela de 14 dias da v1, sem pressa. Dias anteriores são expansão futura (§14) — a janela é limite da v1, não punição por ausência: rating, recorde e conquistas não expiram.
+- **Sem streak punitivo:** nenhum contador de dias seguidos que zera. Dias jogados só acumulam.
+- **Sem notificação:** nenhum push, e-mail ou “volte para jogar”. O jogo espera calado.
+- **Sem dark pattern:** sem recompensa aleatória, timer de escassez, “só hoje”, botão de sair escondido ou culpa em texto.
+- **Sem punição por ausência:** rating não decai, recorde não expira, conquista não some.
+- **Sem comparação forçada:** nenhum ranking público; o resultado copiável é a pessoa quem decide colar.
 
-### O que NÃO fazemos (regra, não promessa vaga)
+Se o jogo só retém com truque, o problema é o jogo.
 
-- **Sem streak punitivo:** nenhum contador de dias seguidos que zera, nenhuma chama apagando, nenhum “você perdeu sua sequência”. Dias jogados só acumulam.
-- **Sem notificação:** nenhum push, e-mail ou lembrete de “volte para jogar”. O jogo espera calado.
-- **Sem dark pattern:** sem recompensa aleatória, sem caixa surpresa, sem timer de escassez, sem “só hoje”, sem botão de sair escondido, sem culpa em texto nenhum (“tem certeza que quer parar?” não existe aqui).
-- **Sem punição por ausência:** rating não decai, recorde não expira, conquista não some. Voltar depois de um mês é igual a voltar amanhã em rating, recorde e conquistas (só o arquivo da v1 cobre os últimos 14 dias), só com o olho enferrujado — e isso o Ciclo resolve.
-- **Sem comparação forçada:** nenhum ranking público na v1; o resultado copiável é a pessoa quem decide colar, onde quiser.
+## 11. Textos da interface
 
-Se o jogo só retém com truque, o problema é o jogo. A aposta da v1 é que baixar o próprio tempo já é motivo suficiente — é o motivo que o próprio Daniel deu para a ideia do Ciclo.
+Tom: direto, curto, bem-humorado, em português. O jogo brinca **com** o jogador, nunca **do** jogador: erro ganha explicação, não deboche. Os textos atuais são fixos por situação (§8); os principais:
 
-## 10. Falas e textos da interface
+- Tagline: **“Bata o olho. Ache a fraqueza. Faça o lance.”**
+- Rating: **“Rating local (provisório):”** + valor, com a explicação de que só muda em posição nova.
+- Diário: **“10 posições táticas do dia… sem limite de tempo — faça o lance certo em cada uma.”** e, ao jogar, “o cronômetro começa no seu primeiro gesto, sem limite de tempo”.
+- Ciclo: **“As mesmas 30 posições… (errou, tenta de novo; revelar conta como falha). O cronômetro mede o tempo ativo total e o recorde só vale com ≥27/30 limpas.”**
+- Fim de Diário: **“Diário terminado: X/10 limpas em m:ss.”** + resultado copiável + **Copiar resultado** · **Rejogar este dia (treino)**.
+- Fim de Ciclo: **“Ciclo N fechado: X/30 limpas, Y resolvidas em m:ss de tempo ativo.”** + novo recorde válido, tempo válido sem baixar, ou o que falta para valer recorde — e o convite sem pressão: “Quer outro ciclo agora, ou prefere o diário de hoje? Você escolhe.”
+- Arquivo: dias com **“✓ feito”** quando já completados; rejogar é treino e não muda o resultado salvo.
+- Feedback: link **Enviar feedback** abre issue pré-preenchida com modo, id e tema da posição atual e rating local.
 
-Tom: direto, curto, bem-humorado, em português. Frase que não caiba num fôlego não entra. O jogo brinca **com** o jogador, nunca **do** jogador: erro ganha explicação, não deboche. As falas rotacionam sem repetir a mesma duas vezes seguidas.
+Falas rotativas de acerto/erro **não existem** hoje; são item **futuro** (§14) e não devem ser prometidas na tela nem no README.
 
-### Acerto (rotação)
+## 12. Acessibilidade — requisito de aceite
 
-- “Isso. Bateu o olho, achou.”
-- “Boa. Sem defensor, sem dó.”
-- “Achou o fraco.”
-- “Olho rápido, clique certo.”
-- “Essa tava pedindo.”
-- “Conferiu e clicou. É assim.”
+Não é polimento: é **critério de aceite**. Se um item falhar, a reforma não está pronta. Só entra nesta lista o que o jogo já faz; o resto está no §14 como futuro.
 
-### Erro (sempre seguida da explicação da posição)
+- [ ] **Teste do cinza:** tela inteira em escala de cinza continua jogável — peças, casas, seleção, casas legais, limpa/resolvida/revelada, gráfico e resultado.
+- [ ] **Nunca só cor:** limpa ✓ + texto, resolvida não limpa ◐ + texto, revelada ✕ + texto; seleção com moldura; destino legal e captura com classes/forma próprias e texto no `aria-label`; ciclo válido/inválido/recorde por símbolo + número; resultado copiável em símbolo + legenda.
+- [ ] **Peças legíveis sem cor:** peças SVG próprias, brancas e pretas distinguíveis por preenchimento e contorno, e cada peça carrega a **letra** dela (R, D, T, B, C, P) no tabuleiro.
+- [ ] **Só teclado:** jogo inteiro sem mouse — setas/WASD movem o cursor, Enter/Espaço seleciona e confirma destino, Esc cancela, seletor de promoção operável por teclado, Tab alcança botões e abas em ordem lógica. Cursor sempre visível.
+- [ ] **Arrastar nunca é obrigatório:** clique-clique faz tudo que o arrastar faz, inclusive promoção.
+- [ ] **Botão EU SOU ESSE:** visível junto ao tabuleiro, **separado do alto contraste**; marca as peças do **lado que o jogador joga** com selo de texto **“VOCÊ” + moldura**, alternável a qualquer momento, inclusive no meio da posição e da sequência. Resolve o “trabalho mental de eu sou esse” sem depender de cor.
+- [ ] **Alto contraste:** botão próprio, separado do EU SOU ESSE — um não liga o outro. Texto e símbolos com contraste suficiente sobre qualquer casa.
+- [ ] **Leitor de tela:** cada casa anuncia casa, peça, seleção, destino legal/captura e rei em xeque via `aria-label`; mensagens, explicação e lista de lances são anunciados via `aria-live`; gráfico do Ciclo com resumo em `aria-label` e histórico em lista de texto; botões com nome claro. **Descrição completa da posição em texto corrido não existe** — é item futuro (§14).
+- [ ] **Movimento:** nenhuma animação essencial; animação de lance desligada com `prefers-reduced-motion`. **Zoom de 200% não é garantido** hoje — item futuro (§14), não prometer.
+- [ ] **Tempo justo:** sem teto de tempo nos dois modos; cronômetro pausa entre posições, na explicação e com a aba oculta. Ninguém perde por ler devagar ou por usar só teclado.
+- [ ] **Som opcional:** botão de som liga/desliga e a preferência fica salva; nenhum sinal importante é só sonoro.
 
-- “Essa tinha defensor.” + explicação
-- “Caiu na isca.” + explicação
-- “Quase. A fraca era outra.” + explicação
-- “O suspeito tinha álibi.” + explicação
-- “Essa tava cuidada.” + explicação
+## 13. Direitos e nomes
 
-### Fim de Diário
+- **Posições 100% autorais**: 59 posições geradas por templates paramétricos próprios (`tools/generate-positions.py`) e validadas por código (`tools/validate-positions.mjs`) antes de entrar no banco. Nenhuma posição, texto ou nome copiado de livro, curso, site ou banco de puzzles de terceiros — o jogo e a divulgação usam só os nossos nomes: **“Diário”**, **“Ciclo”**, **“rating local”** e **“Faça o lance”**.
+- Repetir um conjunto de táticas em ciclos e ter rating de puzzles são conceitos gerais de treino; a implementação, as posições e os textos são deste projeto.
+- **Peças SVG desenhadas em código**, próprias do projeto; sons sintetizados via WebAudio.
+- Elo é matemática pública; a fórmula da §7 é a clássica, sem marca de ninguém.
+- Banco externo futuro só entra com licença livre de verdade **e** passando pelo mesmo validador e revisão — licença livre não dispensa revisão (§14).
 
-- 10/10: **“10/10. Hoje o olho tava afiado.”**
-- 8–9/10: **“Quase perfeito. O peão fraco que escapou fica pra amanhã.”**
-- 5–7/10: **“Metade do caminho. Confere o defensor e volta.”**
-- 0–4/10: **“Dia difícil pro olho. O arquivo guarda esse dia pra revanche.”** (dentro da janela de 14 dias)
-- Tempo estourou: **“O relógio ganhou essa. Amanhã tem seed nova.”**
+## 14. Fora desta reforma e expansão futura
 
-Abaixo, sempre: resultado copiável + botões **Copiar resultado** · **Ir pro Ciclo** · **Arquivo**.
+Fora de propósito, para a reforma provar a mecânica nova antes de enfeitar:
 
-### Fim de Ciclo
+- Engine, análise de variantes ou “melhor lance” além da `solution` autoral.
+- Aceitar lance alternativo “também bom” em tempo de jogo — unicidade se garante na autoria/validação (§3), não com engine no navegador.
+- Desfazer lance, treino adaptativo pela fraqueza do jogador.
+- Tabuleiro virado como opção separada (a orientação segue o lado que joga na posição).
+- Fantasma do recorde, temas desbloqueáveis, cosméticos, penalidade de tempo por erro.
+- Ranking público, contas, backend, sincronização. Notificação, streak, loja e moeda não são “fora da versão”: são fora do jogo (§10).
 
-- Novo recorde: **“Novo recorde: 2:53 com 28/30. Baixou de 3:12.”**
-- Válido, sem recorde: **“Valeu pro recorde, mas não baixou: 3:20. Recorde segue 3:12.”**
-- Abaixo de 27/30: **“24/30 — não valeu pro recorde. Tempo bom com erro demais é chute rápido.”**
-- Primeiro ciclo: **“Loop fechado. Agora é baixar esse tempo.”**
+**Futuro nomeado** — não implementado, não prometer como pronto em tela, README ou divulgação:
 
-### Convite para outro ciclo (sem pressão)
+1. **Tabela do gráfico** do Ciclo equivalente em texto (hoje o equivalente é a lista de histórico + `aria-label` do canvas).
+2. **Posição descrita em texto** corrido para leitor de tela (hoje: `aria-label` casa a casa + anúncios `aria-live`).
+3. **Zoom de 200%** sem perder o tabuleiro, testado e garantido.
+4. **Falas rotativas** de acerto/erro (hoje os textos são fixos por situação).
+5. Banco autoral maior: mais estreias para o rating e conjuntos novos de Ciclo; temas novos (só iscas, só torres).
+6. Banco externo de licença livre com o mesmo validador e explicação revisada — nunca despejar banco cru.
+7. Arquivo do Diário além de hoje + 13 dias anteriores, e conquistas novas além das 11 atuais.
 
-- “Mais um ciclo? O recorde tá logo ali.”
-- “Quer tentar baixar de 3:12?”
-- “Outro ciclo, mesmo conjunto, olho mais rápido.”
-- Botões sempre em pé de igualdade: **Outro ciclo** · **Parar por aqui**. “Parar por aqui” nunca vem menor, cinza ou escondido.
+Expansão só depois da reforma provada e com o ok do Daniel.
 
-### Textos fixos
+## 15. O que o revisor deve conferir
 
-- Rating: **“Rating local (provisório): 1084 — só muda em posição nova.”**
-- Recorde: **“Recorde do ciclo: 3:12 (28/30). Só vale com 27/30 ou mais.”**
-- Diário antes do 1º clique: **“O relógio só anda depois do primeiro clique.”**
-- Arquivo: **“Arquivo: últimos 14 dias, jogáveis. Sem pressa e sem punição.”** Dias anteriores a isso são expansão futura, sem promessa na tela da v1.
+Checklist da reforma — item reprovado volta para o especialista dono do arquivo (mapa em `docs/ESPECIALISTAS.md`):
 
-## 11. Acessibilidade — requisito de aceite
+**Mecânica de fazer o lance**
+- [ ] Selecionar peça própria mostra casas legais (destino ≠ captura por forma); clique-clique e arrastar-e-soltar fazem o mesmo lance.
+- [ ] Lance ilegal explica por que é ilegal, não encerra posição, não pune e não marca falha; selecionar peça adversária/casa vazia só orienta.
+- [ ] Lance legal errado **explica o porquê sem entregar a solução, marca a posição como falhada e permite tentar de novo** da mesma posição — inclusive errando no meio da sequência. Não encerra a posição.
+- [ ] Lance certo com continuação dispara a resposta do adversário automaticamente e espera o próximo lance; completar a `solution` fecha a posição.
+- [ ] Limpa (✓) só sem erro, sem revelar e sem dica nível 2; resolvida não limpa é ◐; revelada é ✕.
+- [ ] Dica nível 1 mostra o `hint` e é grátis; nível 2 aponta a peça do lance e custa o limpa; revelar anima a solução e conta falha.
+- [ ] Promoção pede a peça (mouse e teclado) e promoção errada conta como lance errado.
+- [ ] Teclado sozinho joga tudo: cursor casa a casa (setas/WASD), selecionar, confirmar, cancelar com Esc, promoção.
 
-Acessibilidade não é polimento final: é **critério de aceite da v1**. Se um item do checklist falhar, a v1 não está pronta, do mesmo jeito que se o Diário não contasse 10 posições. Checklist assinado item a item antes de considerar a v1 entregue:
+**Dados e validação**
+- [ ] Banco no contrato da §3: `pieces` + `turn` (lado do jogador), `solution` UCI de comprimento ímpar alternando jogador/adversário, `hint`, `explanation`, `difficulty`, `theme`, ids `pf2-*`; sem FEN e sem campo `weak` residual.
+- [ ] Total do banco confere com `js/positions.js` na hora da revisão (hoje: **59 posições autorais validadas**).
+- [ ] `node tools/validate-positions.mjs` passa limpo; `tools/generate-positions.py` existe e é a origem do banco gerado.
+- [ ] Tutorial usa só as 4 lições dedicadas fora do banco, incluindo a isca defendida, com botão de pular; nenhuma estreia é queimada aprendendo.
 
-- [ ] **Teste do cinza:** com a tela inteira em escala de cinza, o jogo continua 100% jogável e legível — peças, casas, acerto, erro, gráfico e resultado.
-- [ ] **Nunca só cor:** acerto é ✓ + texto, erro é ✕ + texto, sem resposta é — + texto; ciclo válido/inválido difere por forma e rótulo; resultado copiável usa símbolo + texto. Cor pode acompanhar, nunca carregar a informação sozinha.
-- [ ] **Peças legíveis sem cor:** peças em discos claro/escuro **com a letra da peça** (P, C, B, T, D, R), casas com padrão além da cor. Dá para distinguir tudo sem enxergar matiz nenhum.
-- [ ] **Só teclado:** jogo inteiro jogável sem mouse — setas ou WASD movem o foco casa a casa, Enter/Espaço clica na peça focada, Tab alcança todos os botões em ordem lógica, Esc volta/fecha. Foco sempre visível, com contorno e rótulo, nunca só mudança de cor.
-- [ ] **Botão EU SOU ESSE:** botão visível junto ao tabuleiro, **separado do botão de contraste alto**, que, ao ser acionado, marca as peças do **lado caçador** (a cor oposta à da peça fraca) com selo de texto **“VOCÊ” + moldura** de forma distinta — nunca só cor —, alternável a qualquer momento, inclusive no meio de uma posição, sem custo de tempo de decisão enquanto o marcador é ligado/desligado. Resolve o “trabalho mental de eu sou esse” sem depender de cor.
-- [ ] **Tabuleiro grande:** 640–720px no PC, alvo de clique de cada casa confortável, sem peça miúda.
-- [ ] **Leitor de tela:** posição descrita em texto (peças e casas), feedback de acerto/erro anunciado (aria-live), gráfico acompanhado da tabela equivalente, botões com nome claro.
-- [ ] **Zoom e movimento:** utilizável com zoom de 200% sem perder o tabuleiro; nenhuma animação essencial; respeita `prefers-reduced-motion`.
-- [ ] **Tempo justo:** relógio pausa em toda explicação; Diário não anda antes do primeiro clique; ninguém perde por ler devagar o feedback.
-- [ ] **Contraste:** texto e símbolos com contraste suficiente sobre qualquer casa, claro ou escura, testado também no cinza. **Contraste alto é botão próprio, separado do EU SOU ESSE** — um não liga o outro.
+**Modos, rating e cronômetro**
+- [ ] Diário: 10 posições, seed do dia (America/Sao_Paulo), **sem teto de 60s** — cronômetro contando o tempo ativo e registrado no resultado; arquivo hoje + 13 dias; resultado copiável ✓/◐/✕ com legenda, tempo e “(treino)” em arquivo/replay.
+- [ ] Ciclo: conjunto fixo de 30 repetido, ordem com seed do número do ciclo, tempo ativo total, **recorde só com ≥ 27/30 limpas**, gráfico com símbolo + número, linha do recorde em texto e histórico em lista.
+- [ ] Rating local (provisório) Elo **K=32 desde 1000**, piso 100, muda **só na estreia** e liquida no primeiro erro, na dica nível 2 ou ao revelar (derrota) ou na conclusão limpa (vitória); repetir posição não mexe no número.
 
-## 12. Direitos e nomes
-
-- **Posições 100% autorais:** geradas por templates próprios e **revisadas uma a uma** antes de entrar no banco (resposta única, explicação escrita, dificuldade e tema etiquetados). Nenhuma posição copiada de livro, site ou banco de puzzles de terceiros.
-- **Nada do livro Woodpecker nem do Chess.com:** nem posições, nem textos, nem nomes. A ideia geral de repetir um conjunto de táticas e de ter um rating de puzzles é conceito, não material protegido — e mesmo assim a interface usa só os nossos nomes.
-- **Na tela é “Ciclo” e “rating local”:** esses são os nomes oficiais na interface, no resultado copiável e em qualquer divulgação. “Woodpecker” e “Chess.com” não aparecem no jogo.
-- Elo é matemática pública; a fórmula da §6 é a clássica, sem marca de ninguém.
-- Expansão futura com banco externo só entra se for licença livre de verdade (ex.: Lichess CC0) **e** passar pelo validador de resposta única — licença livre não dispensa revisão.
-
-## 13. Fora da v1 (cortado pelo revisor)
-
-Cortado de propósito, para a v1 caber em 6–7h e provar o núcleo antes de enfeitar:
-
-- Rever a posição 3× com linhas de ataque desenhadas (é uma engine parcial disfarçada; caro e fora do conceito de um clique).
-- Fantasma do recorde correndo junto no Ciclo.
-- Treino adaptativo (escolher próxima posição pelo erro do jogador).
-- Tabuleiro virado (jogar de pretas / inverter perspectiva).
-- Temas desbloqueáveis e qualquer cosmético.
-- Penalidade de −3s por erro (erro já encerra a posição; punir duas vezes ensina a ter medo de clicar).
-- Ranking público, contas, backend, sincronização entre aparelhos.
-- Notificação, streak, loja, moeda — não é “fora da v1”, é fora do jogo (§9).
-
-## 14. Expansão futura (depois da v1 provada)
-
-Só depois que a v1 estiver jogável, acessível pelo checklist e com o ok do Daniel:
-
-1. **Conjunto maior de posições autorais (90–120):** mais estreias ⇒ rating local com fôlego de verdade, e Ciclos com conjuntos novos para quando o de 30 estiver decorado demais.
-2. **Banco Lichess CC0 com validador:** importar só com licença confirmada, resposta única validada automaticamente e explicação escrita/revisada — nunca despejar banco cru no jogo.
-3. **Novos temas de posição** (ex.: peça sobrecarregada, defensor desviado), sempre um tema por posição e resposta única.
-4. **Conjuntos de Ciclo temáticos** (só iscas, só torres), reaproveitando recorde ≥ 27/30 e gráfico.
-5. **Arquivo além dos 14 dias:** liberar dias anteriores à janela da v1, com a seed de cada dia e resultado marcado (treino).
-6. **As 4 conquistas fora da v1:** **Não caiu na isca**, **Ciclo que vale**, **Arquivo vivo** e **Sete dias de olho**, com as condições fechadas quando entrarem.
-7. Reavaliar itens cortados (§13) um a um, com o mesmo critério: entra se reforçar a decisão central — clicar rápido ou conferir o defensor — sem virar outro jogo.
-
-## 15. Resumo de aceite da v1
-
-A v1 está pronta quando, ao mesmo tempo:
-
-- Diário roda 10 posições/60s com seed do dia (America/Sao_Paulo) e relógio de decisão que pausa na explicação, arquivo dos **últimos 14 dias** jogável, resultado copiável ✓/✕/— com tempo decimal e “(treino)” em arquivo/replay, e timeout sem resposta sem queimar estreia;
-- Ciclo roda o conjunto curado representativo de 30 (dificuldade/temas variados, inclui torre fraca), ordem embaralhada com seed do número do ciclo, tempo ativo, recorde só com ≥ 27/30 e gráfico de barras com símbolo + rótulo por barra, linha do recorde em texto e tabela;
-- rating local (Elo, K=32, piso 100) muda só em estreia e a tela diz “rating local (provisório)”;
-- tutorial/demo usa só as 3 posições dedicadas fora do banco avaliável (olho, isca defendida, ritmo), ensinando jogando nos primeiros 30 segundos, com os textos da §3;
-- as 9 conquistas da v1 (§8) disparam nas condições exatas; as outras 4 são expansão futura nomeada;
-- checklist de acessibilidade da §11 assinado item a item, incluindo teste do cinza, só teclado e botão **EU SOU ESSE**;
-- nenhuma posição, texto ou nome veio do livro Woodpecker ou do Chess.com; na tela, só “Ciclo” e “rating local”.
+**Conquistas, acessibilidade e direitos**
+- [ ] As **11 conquistas** da §9 são exatamente as de `ACHIEVEMENTS` em `js/game.js`, nome e condição.
+- [ ] Checklist da §12 assinado item a item, incluindo teste do cinza, EU SOU ESSE separado do alto contraste e anúncios `aria-live`.
+- [ ] Nenhuma promessa não implementada como pronta: tabela do gráfico, posição descrita em texto, zoom de 200% e falas rotativas só aparecem como **futuro** (§14).
+- [ ] Nenhuma posição, texto ou nome veio de terceiros; na tela e no README, só “Diário”, “Ciclo”, “rating local” e “Faça o lance”.
+- [ ] README bate com o jogo: link publicado, reforma aguardando ok final, como jogar com mouse e teclado, modos, rating honesto, 59 posições, estrutura com `tools/generate-positions.py` e licença MIT.

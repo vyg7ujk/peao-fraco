@@ -1,45 +1,89 @@
-# ♟️ Peão Fraco
+# ♟️ Peão Fraco — Faça o lance
 
-**Bate o olho. Acha a peça fraca. Antes do relógio acabar.**
+**Bate o olho. Acha o peão fraco. Faz o lance.**
 
-Treino de xadrez para PC, direto no navegador: em vez de resolver o puzzle inteiro, você treina o primeiro reflexo — enxergar onde a posição está fraca.
+Treino de táticas de xadrez direto no navegador: nada de só apontar onde a posição está fraca — aqui você **faz o lance tático no tabuleiro**, e se a tática continua, o adversário responde e você faz o próximo.
 
-▶️ **Jogar:** https://vyg7ujk.github.io/peao-fraco/ *(em breve — ainda não publicado)*
+▶️ **Jogar:** https://vyg7ujk.github.io/peao-fraco/
+
+> O link já está publicado. Esta reforma — “faça o lance” no lugar de só clicar na peça fraca — entra no ar depois do ok final do Daniel.
 
 ## Como jogar
 
-São dois modos, um para cada tipo de treino:
+Em cada posição, é a sua vez e existe um lance que pune a fraqueza do outro lado. Ache e faça:
+
+- **Mouse/toque:** clique na sua peça para selecionar e clique na casa de destino — ou simplesmente **arraste e solte**.
+- **Teclado:** setas (ou WASD) movem o cursor casa a casa, **Enter/Espaço** seleciona a peça e confirma o destino, **Esc** cancela a seleção.
+- Ao selecionar uma peça, as casas legais dela aparecem marcadas — legalidade não é o desafio; o desafio é escolher **qual** lance.
+- Se a tática tiver continuação, o **adversário responde sozinho** e você faz o lance seguinte, até fechar a sequência.
+- **Lance legal errado não encerra a posição:** o jogo explica por que aquele lance não resolve (sem entregar a solução), marca a posição como **falhada** — ela não conta mais como limpa — e você **tenta de novo** da mesma posição até fechar a tática ou revelar.
+- **Lance ilegal não é punição:** o jogo diz por que é ilegal e nada muda. Errar a regra não é errar a tática.
+- **Dica em dois níveis:** o nível 1 mostra o texto de dica da posição e é **grátis**; o nível 2 aponta a peça do lance certo e **custa o limpa** da posição.
+- **Revelar solução** anima a sequência certa lance a lance e conta como **falha**.
+
+Uma posição só conta como **limpa** (✓) se você fechar a tática sem lance legal errado, sem revelar e sem usar a dica de nível 2. Fechar depois de errar ou da dica forte conta como resolvida, mas não limpa (◐); revelar conta como falha (✕).
+
+Na primeira visita, um **tutorial jogável de 4 lições** ensina jogando, em posições dedicadas fora do banco que vale rating: selecionar e capturar a peça pendurada, a **isca defendida** (conferir o defensor antes de capturar), fazer o lance de mate e uma sequência com resposta do adversário. Dá para **pular o tutorial** e refazer depois pelo botão **?** (Como joga).
+
+## Modos
 
 ### 📅 Diário
-- **10 posições em 60 segundos**, com a mesma seed para todo mundo naquele dia.
-- Em cada posição, clique na peça fraca — aquela que está solta, pendurada ou mal defendida.
-- Acertou, avança. O relógio não espera.
-- Como o desafio é igual para todos, dá para comparar o resultado com os amigos sem desculpa de "minha seed foi mais difícil".
+- **10 posições**, com a **mesma seed para todo mundo naquele dia** (data em America/Sao_Paulo) — dá para comparar o resultado com os amigos sem desculpa de “minha seed foi mais difícil”.
+- **Sem teto de tempo:** um cronômetro conta para cima o tempo ativo de resolução — só enquanto a posição está aberta esperando seu lance e a aba está visível; pausa entre posições, na explicação, e com a aba oculta. No Diário, ele começa no seu primeiro gesto. O tempo final fica **registrado no resultado**, mas nunca corta o jogo: ler por que errou não custa nada.
+- A primeira vez que você completa o Diário de hoje é o **resultado oficial**; jogar de novo é treino e não sobrescreve o oficial. O arquivo traz **hoje e os 13 dias anteriores** jogáveis, marcados como treino.
+- No fim, um **resultado copiável** em texto puro (✓ limpa, ◐ resolvida com erro ou dica forte, ✕ revelada, com legenda e tempo), legível em qualquer lugar, sem depender de cor.
 
 ### 🔁 Ciclo
-- Um conjunto fixo de **30 posições**, repetido em ciclos.
-- A cada volta, o tempo aperta: o mesmo conjunto, cada vez mais rápido.
-- A ideia não é decorar a resposta — é reconhecer o padrão sem pensar, igual a reconhecer uma palavra sem soletrar.
+- Um conjunto fixo de **30 posições** do banco, repetido em ciclos, com a ordem embaralhada a cada volta para você reconhecer a posição, não decorar a sequência.
+- A cada volta, a meta é a mesma: **o mesmo conjunto, cada vez mais rápido** — menor tempo ativo total, mantendo **pelo menos 27/30 posições limpas** para o tempo valer como **recorde**. Abaixo disso, o ciclo entra no histórico, mas não vale recorde.
+- Histórico e gráfico de tempos por ciclo ficam salvos, com a linha do recorde e cada ciclo descrito em texto na lista de histórico.
+- A ideia não é decorar a resposta — é reconhecer o padrão e fazer o lance sem pensar, igual a reconhecer uma palavra sem soletrar.
+
+## Rating honesto
+
+- **Rating local (provisório)**, estilo Elo (**K = 32** contra a dificuldade da posição), começando em **1000** — e o nome diz tudo: é local, fica no seu navegador, e não se compara com rating de nenhum outro site.
+- Ele **só muda na estreia de cada posição** — a primeira vez que ela vale rating para você, em qualquer modo. Repetir posição conhecida treina velocidade, mas não infla o número: rating que sobe decorando resposta é mentira.
+- A estreia é **liquidada no primeiro evento que decide**: no primeiro lance legal errado, na dica de nível 2 ou ao revelar, conta como derrota na hora; fechando a tática limpa, conta como vitória. O tempo não entra na fórmula.
+- O progresso inteiro fica no navegador (localStorage): sem conta, sem cadastro, sem servidor, sem streak punitivo e sem notificação cobrando volta.
+
+## Conquistas
+
+São **11 conquistas**, todas você contra você mesmo:
+
+| Conquista | Condição |
+|---|---|
+| **Bati o olho** | Resolver a primeira posição sem erro |
+| **10/10 sem sofrer** | Fechar o Diário oficial com as 10 posições limpas |
+| **Tá pouco, sofre mais** | Falhar em 3 posições seguidas e continuar jogando |
+| **The rooooook!!!** | Resolver limpa uma posição cuja solução começa com lance de torre |
+| **Rei pelado** | Resolver limpa uma posição de mate |
+| **Volta por cima** | Resolver uma posição depois de errar o lance |
+| **Olho quente** | 5 posições limpas seguidas |
+| **Loop fechado** | Completar 1 ciclo inteiro |
+| **Metade do tempo** | Terminar um ciclo em até metade do tempo do primeiro |
+| **Rating 1200** | Chegar a 1200 de rating local |
+| **Rating 1400** | Chegar a 1400 de rating local |
 
 ## O método por trás
 
-Duas ideias sustentam o jogo:
+**Repetição em ciclos.** Tática se aprende por reconhecimento de padrões, e padrão só vira reflexo com repetição. Por isso o modo Ciclo volta sempre às mesmas 30 posições, acelerando: na primeira volta você *calcula*, nas seguintes você *enxerga e faz o lance*.
 
-**1. Repetição em ciclos.** Tática se aprende por reconhecimento de padrões, e padrão só vira reflexo com repetição. Por isso o modo Ciclo volta sempre às mesmas 30 posições, acelerando: na primeira volta você *calcula*, nas seguintes você *enxerga*.
+E o nome do jogo é o método de leitura: bater o olho e procurar o peão fraco — a peça solta, pendurada, mal defendida — conferir se tem defensor escondido e punir fazendo o lance.
 
-**2. Rating honesto.** O rating local, no estilo puzzle, **só muda na estreia de cada posição**. Repetir uma posição que você já viu treina velocidade, mas não infla o número — rating que sobe decorando resposta é mentira, e aqui ele mede só o que você faz diante do desconhecido.
-
-O progresso fica salvo no navegador (localStorage): sem conta, sem cadastro, sem servidor.
+O banco atual tem **59 posições autorais** (`pf2-001` a `pf2-059`, dificuldade 620–1750), geradas por templates paramétricos próprios e **validadas por código** antes de entrar no jogo: legalidade de cada lance da solução, alternância jogador/adversário, desfecho da tática e unicidade prática do primeiro lance.
 
 ## Acessibilidade
 
-- **Alto contraste** e modos pensados para **daltonismo** — a informação nunca depende só da cor.
-- **Teclado completo**: dá para jogar inteiro sem mouse, com foco visível.
-- Feito para PC, com tabuleiro grande e leitura rápida da posição.
+- **Botão EU SOU ESSE:** marca as peças do lado que você joga com o selo de texto **“VOCÊ” + moldura**, para ninguém gastar o trabalho mental de “eu sou esse” no meio da pressa. Nunca só cor.
+- **Alto contraste** em botão próprio, separado do EU SOU ESSE — um não liga o outro.
+- **Nunca só cor:** limpa é ✓ + texto, resolvida não limpa é ◐ + texto, revelada é ✕ + texto; casas legais, capturas e seleção têm forma e contorno próprios, e cada peça carrega a letra dela (R, D, T, B, C, P). O jogo continua jogável em escala de cinza.
+- **Teclado completo**, com cursor sempre visível: dá para jogar inteiro sem mouse, incluindo selecionar peça, escolher destino, cancelar e escolher a peça da promoção.
+- **Leitor de tela:** cada casa anuncia casa e peça, e mensagens, explicação e lista de lances são anunciados via `aria-live`; o gráfico do Ciclo tem resumo em texto e a lista de histórico descreve cada ciclo.
+- Respeita `prefers-reduced-motion`: sem animação de lance quando o sistema pede menos movimento.
 
 ## Rodando localmente
 
-É um site estático puro — sem build, sem dependências, sem instalação.
+Site estático puro — sem build, sem dependências, sem instalação.
 
 Opção 1, a mais simples: abra o `index.html` no navegador.
 
@@ -55,34 +99,55 @@ npx serve .
 
 Depois acesse `http://localhost:8000`.
 
+Para conferir o banco de posições (legalidade de cada lance da solução, alternância jogador/adversário e desfecho), com Node:
+
+```bash
+node tools/validate-positions.mjs
+```
+
+Para regenerar o banco a partir dos templates autorais, com Python (sem dependências):
+
+```bash
+python3 tools/generate-positions.py
+```
+
 ## Estrutura do projeto
 
 ```
 peao-fraco/
-├── index.html   # página do jogo
-├── css/         # estilos (inclui alto contraste e daltonismo)
-├── js/          # lógica: modos, rating, posições, acessibilidade
-├── docs/        # documentação do projeto
-└── tools/       # ferramentas de apoio ao desenvolvimento
+├── index.html                  # página do jogo
+├── css/
+│   └── style.css               # estilos, alto contraste, selo VOCÊ
+├── js/
+│   ├── game.js                 # lógica: Diário, Ciclo, rating, conquistas
+│   ├── positions.js            # banco: 59 posições autorais (pieces+turn+solution UCI+hint)
+│   ├── pieces.js               # peças SVG desenhadas em código
+│   └── audio.js                # sons sintetizados via WebAudio
+├── docs/
+│   ├── DESIGN.md               # design, mecânica e contrato de dados
+│   └── ESPECIALISTAS.md        # quem cuida de cada arquivo
+├── tools/
+│   ├── generate-positions.py   # gera js/positions.js dos templates autorais
+│   └── validate-positions.mjs  # validador das posições
+└── LICENSE
 ```
 
 ## Contribuir e dar feedback
 
-Achou um bug, uma posição duvidosa, ou tem uma ideia de modo novo? **Abra uma issue** no repositório — é o canal oficial de feedback.
+Achou um bug, uma posição duvidosa ou uma barreira de acessibilidade? **Abra uma issue** no repositório — é o canal oficial de feedback. O link **Enviar feedback** no rodapé do jogo já abre a issue pré-preenchida com o modo e o id da posição atual.
 
 Feedback que ajuda de verdade:
 - **Bug:** o que você fez, o que esperava, o que aconteceu (e o navegador, se puder).
-- **Posição estranha:** qual modo, qual posição e por que ela parece errada ou ambígua.
-- **Acessibilidade:** qualquer barreira que você encontrou jogando com teclado ou com os modos de cor.
+- **Posição estranha:** o id da posição (ex.: `pf2-021`) e por que ela parece errada, ambígua ou com outro lance igualmente bom.
+- **Acessibilidade:** qualquer barreira jogando com teclado, leitor de tela ou com os modos de cor.
 
 Pull requests são bem-vindos, mas para mudanças grandes abra uma issue antes — assim ninguém trabalha à toa.
 
 ## Créditos e direitos
 
-- **Posições autorais**, criadas pela equipe do projeto para a v1.
+- **Posições autorais**, criadas para este jogo a partir de templates paramétricos próprios (`tools/generate-positions.py`) e **validadas por código** (`tools/validate-positions.mjs`): nenhum dataset, livro ou banco de puzzles de terceiros — nem posições, nem textos, nem nomes.
+- **Peças SVG desenhadas em código**, feitas para este projeto — nenhum pacote de peças de terceiros.
 - O método é **inspirado** na repetição de táticas em ciclos, uma técnica de treino conhecida — sem copiar livro, curso nem puzzles de terceiros.
-- As **peças são SVG desenhadas em código**, feitas para este projeto.
-- Expansão futura possível: um banco maior de posições a partir da base pública do Lichess (CC0). Isso é plano, não fonte atual — a v1 usa só posições autorais.
 
 ## Licença
 

@@ -1,39 +1,55 @@
 /*
- * Peão Fraco — lógica/integração + salvamento.
+ * Peão Fraco — lógica/integração + salvamento (reforma "faça o lance").
  *
- * Contrato com os outros módulos:
- *   window.PEAO_POSITIONS = [{ id, difficulty, theme,
- *                              pieces: [{ sq, type, color }],
- *                              weak, explanation }]
+ * O jogador FAZ o lance tático no tabuleiro: seleciona a peça, escolhe a
+ * casa de destino (clique, arrastar ou teclado) e a tática continua após
+ * a resposta do adversário até fechar a sequência da solução.
+ *
+ * Contratos com os outros módulos:
+ *   window.PEAO_POSITIONS = [{ id, difficulty, theme, turn: 'w'|'b',
+ *     pieces: [{ sq, type: 'kqrbnp', color: 'w'|'b' }],
+ *     solution: ['d1h5', 'g7g6', 'h5e5'],  // UCI, alterna jogador/adversário,
+ *                                          // começa e termina com o jogador
+ *     explanation, hint }]
  *   window.PiecesSVG.svg(type, color, { highContrast }) -> string SVG
+ *     (js/pieces.js; se um dia existir window.PEAO_PIECES.svg, ele é usado)
  *   window.GameAudio = { click, correct, wrong, finish, toggle, enabled }
+ *     (js/audio.js)
  *
  * Decisões documentadas:
- *   - Diário: seed determinística da data (YYYY-MM-DD em America/Sao_Paulo)
- *     via hash FNV-1a + PRNG mulberry32 embaralhando as posições ordenadas
- *     por id; as 10 primeiras são o diário daquele dia (igual para todo
- *     mundo). O relógio de 60s mede só o tempo de DECISÃO acumulado
- *     (aguardando clique, aba visível); ler a explicação não custa tempo.
- *   - Ciclo: conjunto curado CYCLE_IDS (30 posições, 600–1800, todos os
- *     temas), embaralhado a cada ciclo com seed do número do ciclo — a
- *     meta é baixar o próprio tempo sem decorar a ordem. O cronômetro do
- *     ciclo mede o tempo ATIVO (só conta enquanto uma posição espera
- *     resposta; a pausa da explicação e a aba oculta não contam).
- *     Recorde só vale com >= 27/30 acertos.
- *   - Tutorial/demo: 3 posições dedicadas (tut-1..3) fora do banco; jogar
- *     o tutorial nunca marca posição como vista nem vaza o diário/ciclo.
- *   - EU SOU ESSE (#btnYouAreThis, separado do contraste): marca com
- *     "VOCÊ" + .you-are-this as peças do lado caçador (cor oposta à da
- *     peça fraca). O texto do botão nunca é sobrescrito pelo JS.
- *   - Rating local (desde 1000, Elo K=32 contra a difficulty) só muda na
- *     estreia de cada posição; tempo não entra na fórmula. Exemplo e
- *     rejogar um dia já feito nunca mudam o rating.
- *   - Clique em casa vazia é ignorado (não é erro), mas conta como o
- *     primeiro clique que dispara o relógio do diário.
- *   - Avançar após a explicação é sempre gesto do jogador (clique no
- *     tabuleiro, Enter ou Espaço), sem avanço automático cronometrado
- *     (DESIGN §7); enquanto aguarda, os relógios de decisão ficam pausados.
- *   - Conquistas só desbloqueiam nos modos diário/ciclo (não no exemplo).
+ *   - Motor de lances legais próprio e completo o bastante: movimentos e
+ *     capturas de todas as peças, xeque/pinos (nunca deixar o rei em
+ *     xeque), roque (direitos inferidos de rei/torre nas casas iniciais,
+ *     sem rocar em xeque, atravessando xeque ou com peça no caminho),
+ *     en passant (só o gerado durante a sequência; a posição inicial não
+ *     traz essa informação) e promoção com escolha (padrão: dama).
+ *   - Lance legal errado NÃO é aplicado no tabuleiro: a posição fica
+ *     marcada como falhada, o jogador recebe o porquê (não é mate, não
+ *     ganha a peça, deixa escapar...) e tenta de novo da mesma posição.
+ *     Lance ilegal é só feedback, sem punição. Dica nível 1 é grátis;
+ *     dica nível 2 (seleciona a peça certa) custa o "limpa" da posição;
+ *     revelar mostra a solução animada e conta como falha.
+ *   - Diário: 10 posições com seed da data (America/Sao_Paulo), arquivo
+ *     de 14 dias, SEM limite de tempo: o cronômetro conta para cima e o
+ *     tempo ativo de resolução (pausado entre posições e com a aba
+ *     oculta) vai para o resultado copiável, com símbolos + texto.
+ *   - Ciclo: conjunto fixo de 30 posições (amostra determinística e
+ *     representativa do banco, ordenada por dificuldade), ordem
+ *     embaralhada a cada ciclo, cronômetro total ativo, gráfico de
+ *     tempos/acertos e histórico salvos. Recorde só com >= 27/30
+ *     LIMPAS (sem erro, sem revelar e sem dica nível 2).
+ *   - Rating local estilo puzzle desde 1000 (Elo K=32 contra a
+ *     difficulty, piso 100): só muda na ESTREIA de cada posição. A
+ *     posição é marcada como vista no primeiro lance LEGAL; o rating é
+ *     liquidado na hora no primeiro erro, na dica nível 2 ou ao revelar
+ *     (abandonar depois não escapa), e na conclusão limpa como vitória.
+ *     Nunca liquida duas vezes. A variação (+12/-9) aparece na tela.
+ *   - Save versionado novo (v2): migra rating, preferências, conquistas
+ *     e dias jogados do save v1 se ele existir. Como os ids novos são
+ *     pf2-*, todos estreiam no rating mesmo com o save antigo migrado.
+ *   - Tutorial jogável: 4 posições próprias embutidas aqui (fora do
+ *     banco), sem rating nem marca de vista.
+ *   - Sem dependências e sem build: funciona em file:// e no GitHub Pages.
  */
 (function () {
   'use strict';
@@ -42,94 +58,19 @@
   /* Constantes                                                          */
   /* ------------------------------------------------------------------ */
 
-  var SAVE_KEY = 'peao-fraco-save-v1';
+  var SAVE_KEY = 'peao-fraco-save-v2';
+  var SAVE_KEY_V1 = 'peao-fraco-save-v1';
   var DAILY_COUNT = 10;
-  var DAILY_SECONDS = 60;
   var DAILY_ARCHIVE_DAYS = 14;
   var CYCLE_COUNT = 30;
-  var CYCLE_RECORD_MIN = 27; // acertos mínimos p/ o tempo valer recorde
+  var CYCLE_RECORD_MIN = 27; // LIMPAS (sem erro/revelar/dica 2) p/ valer recorde
   var RATING_START = 1000;
   var RATING_K = 32;
+  var RATING_FLOOR = 100;
+  var OPPONENT_DELAY_MS = 450; // respiro antes da resposta do adversário
+  var REVEAL_STEP_MS = 650;    // passo da animação ao revelar a solução
   var FILES = 'abcdefgh';
-
-  // Conjunto curado do ciclo: 30 posições cobrindo 600–1800 e todos os
-  // temas do banco (peão fraco, peça pendurada, rei exposto, peão isolado,
-  // peça presa, peão atrasado, defensor sobrecarregado, defensor cravado),
-  // incluindo torre fraca (pf-036, pf-039, pf-045, pf-046). A ORDEM é
-  // embaralhada a cada ciclo (seed = número do ciclo).
-  var CYCLE_IDS = [
-    'pf-001', 'pf-002', 'pf-004', 'pf-007', 'pf-010', 'pf-012',
-    'pf-014', 'pf-016', 'pf-018', 'pf-020', 'pf-022', 'pf-024',
-    'pf-026', 'pf-027', 'pf-029', 'pf-031', 'pf-033', 'pf-036',
-    'pf-039', 'pf-042', 'pf-045', 'pf-046', 'pf-049', 'pf-053',
-    'pf-055', 'pf-057', 'pf-060', 'pf-062', 'pf-066', 'pf-072'
-  ];
-
-  // Tutorial jogável: 3 posições autorais simples, FORA de PEAO_POSITIONS
-  // (não vazam o banco, não marcam vista, não valem rating/conquista).
-  var TUTORIAL_POSITIONS = [
-    {
-      id: 'tut-1', difficulty: 600, theme: 'Tutorial — o olho',
-      lesson: 'Tutorial 1 de 3 — o olho: uma peça está pendurada, atacada e sem defensor. Clique nela.',
-      pieces: [
-        { sq: 'g8', type: 'k', color: 'b' }, { sq: 'f7', type: 'p', color: 'b' },
-        { sq: 'g7', type: 'p', color: 'b' }, { sq: 'h7', type: 'p', color: 'b' },
-        { sq: 'd5', type: 'n', color: 'b' },
-        { sq: 'g1', type: 'k', color: 'w' }, { sq: 'a5', type: 'q', color: 'w' },
-        { sq: 'f2', type: 'p', color: 'w' }, { sq: 'g2', type: 'p', color: 'w' },
-        { sq: 'h2', type: 'p', color: 'w' }
-      ],
-      weak: 'd5',
-      explanation: 'O cavalo preto em d5 está atacado pela dama e ninguém defende: peça pendurada é a fraca.'
-    },
-    {
-      id: 'tut-2', difficulty: 700, theme: 'Tutorial — a isca defendida',
-      lesson: 'Tutorial 2 de 3 — nem tudo que está atacado é fraco: cuidado com a isca defendida.',
-      pieces: [
-        { sq: 'g8', type: 'k', color: 'b' }, { sq: 'b7', type: 'p', color: 'b' },
-        { sq: 'd7', type: 'p', color: 'b' }, { sq: 'f7', type: 'p', color: 'b' },
-        { sq: 'g7', type: 'p', color: 'b' }, { sq: 'c6', type: 'b', color: 'b' },
-        { sq: 'h5', type: 'n', color: 'b' },
-        { sq: 'g1', type: 'k', color: 'w' }, { sq: 'b5', type: 'p', color: 'w' },
-        { sq: 'g4', type: 'p', color: 'w' }, { sq: 'f2', type: 'p', color: 'w' },
-        { sq: 'h2', type: 'p', color: 'w' }
-      ],
-      weak: 'h5',
-      bait: 'c6',
-      baitMessage: 'Essa é a isca: o bispo em c6 está atacado, mas tem defensor (o peão em b7 cobre c6). ' +
-        'Peça defendida não é a fraca — ache a fraca de verdade.',
-      explanation: 'O cavalo preto em h5 está atacado pelo peão de g4 e sem defensor. ' +
-        'O bispo em c6 era só a isca: tinha defensor.'
-    },
-    {
-      id: 'tut-3', difficulty: 800, theme: 'Tutorial — o ritmo',
-      lesson: 'Tutorial 3 de 3 — o ritmo: bata o olho, clique, siga. No diário são 10 posições em 60s de decisão (ler a explicação não conta).',
-      pieces: [
-        { sq: 'g8', type: 'k', color: 'b' }, { sq: 'a7', type: 'p', color: 'b' },
-        { sq: 'b7', type: 'p', color: 'b' }, { sq: 'f7', type: 'p', color: 'b' },
-        { sq: 'g7', type: 'p', color: 'b' }, { sq: 'h5', type: 'p', color: 'b' },
-        { sq: 'e1', type: 'k', color: 'w' }, { sq: 'h1', type: 'r', color: 'w' },
-        { sq: 'a2', type: 'p', color: 'w' }, { sq: 'b2', type: 'p', color: 'w' },
-        { sq: 'e2', type: 'p', color: 'w' }, { sq: 'f2', type: 'p', color: 'w' },
-        { sq: 'g2', type: 'p', color: 'w' }
-      ],
-      weak: 'h5',
-      explanation: 'O peão preto avançado em h5 está na mira da torre e sem defensor. ' +
-        'Ritmo é isso: olho, clique, próxima — sem travar numa posição só.'
-    }
-  ];
-
-  var ACHIEVEMENTS = [
-    { id: 'bati-o-olho', name: 'Bati o olho', desc: 'Primeiro acerto.' },
-    { id: 'dez-de-dez', name: '10/10 sem sofrer', desc: 'Fechar o diário com 10/10.' },
-    { id: 'ta-pouco', name: 'Tá pouco, sofre mais', desc: 'Errar 3 seguidas e continuar jogando.' },
-    { id: 'the-rook', name: 'The rooooook!!!', desc: 'Acertar uma torre fraca.' },
-    { id: 'rei-pelado', name: 'Rei pelado', desc: 'Acertar um rei fraco.' },
-    { id: 'loop-fechado', name: 'Loop fechado', desc: 'Completar 1 ciclo inteiro.' },
-    { id: 'metade-do-tempo', name: 'Metade do tempo', desc: 'Terminar um ciclo em até metade do tempo do primeiro.' },
-    { id: 'rating-1200', name: 'Rating 1200', desc: 'Chegar a 1200 de rating local.' },
-    { id: 'rating-1400', name: 'Rating 1400', desc: 'Chegar a 1400 de rating local.' }
-  ];
+  var PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 
   // Letras em português: Rei, Dama, Torre, Bispo, Cavalo, Peão.
   var PIECE_LETTER = { k: 'R', q: 'D', r: 'T', b: 'B', n: 'C', p: 'P' };
@@ -137,6 +78,114 @@
     k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo', p: 'peão'
   };
   var PIECE_FEMININE = { q: true, r: true };
+
+  // Artigo definido por gênero: "a torre/a dama", "o cavalo/o rei" etc.
+  function pieceArticle(type) {
+    return PIECE_FEMININE[normalizeType(type)] ? 'a' : 'o';
+  }
+  function pieceWithArticle(type) {
+    var t = normalizeType(type);
+    return pieceArticle(t) + ' ' + (PIECE_NAME[t] || 'peça');
+  }
+
+  // Tutorial jogável: 4 posições autorais simples, FORA de PEAO_POSITIONS
+  // (não vazam o banco, não marcam vista, não valem rating/conquista).
+  // 1) captura de peça pendurada; 2) isca defendida (não capturar);
+  // 3) mate em 1; 4) garfo com resposta do adversário no meio.
+  var TUTORIAL_POSITIONS = [
+    {
+      id: 'tut-1', difficulty: 600, theme: 'Tutorial — selecionar e capturar',
+      turn: 'w',
+      lesson: 'Tutorial 1 de 4 — selecione a sua dama e clique na casa do ' +
+        'cavalo preto pendurado para capturar. Também dá para arrastar a ' +
+        'peça, ou usar as setas + Enter.',
+      pieces: [
+        { sq: 'g8', type: 'k', color: 'b' }, { sq: 'f7', type: 'p', color: 'b' },
+        { sq: 'g7', type: 'p', color: 'b' }, { sq: 'h7', type: 'p', color: 'b' },
+        { sq: 'd5', type: 'n', color: 'b' },
+        { sq: 'g1', type: 'k', color: 'w' }, { sq: 'd1', type: 'q', color: 'w' },
+        { sq: 'f2', type: 'p', color: 'w' }, { sq: 'g2', type: 'p', color: 'w' },
+        { sq: 'h2', type: 'p', color: 'w' }
+      ],
+      solution: ['d1d5'],
+      hint: 'O cavalo preto está atacado e sem defensor: a dama enxerga ele pela coluna d.',
+      explanation: 'O cavalo preto em d5 estava pendurado: atacado pela dama ' +
+        'e sem ninguém defendendo. Peça fraca se pune fazendo o lance.'
+    },
+    {
+      id: 'tut-2', difficulty: 700, theme: 'Tutorial — isca defendida',
+      turn: 'w',
+      lesson: 'Tutorial 2 de 4 — isca defendida: o cavalo preto em d5 ' +
+        'parece pendurado, mas o peão de e6 defende ele. Não capture a ' +
+        'isca: ache a peça realmente sem defesa e capture com a dama.',
+      pieces: [
+        { sq: 'g8', type: 'k', color: 'b' }, { sq: 'f7', type: 'p', color: 'b' },
+        { sq: 'g7', type: 'p', color: 'b' }, { sq: 'h7', type: 'p', color: 'b' },
+        { sq: 'e6', type: 'p', color: 'b' }, { sq: 'd5', type: 'n', color: 'b' },
+        { sq: 'a4', type: 'r', color: 'b' },
+        { sq: 'g1', type: 'k', color: 'w' }, { sq: 'd1', type: 'q', color: 'w' },
+        { sq: 'f2', type: 'p', color: 'w' }, { sq: 'g2', type: 'p', color: 'w' },
+        { sq: 'h2', type: 'p', color: 'w' }
+      ],
+      solution: ['d1a4'],
+      hint: 'Confira quem defende antes de capturar: o cavalo de d5 tem o ' +
+        'peão de e6 defendendo. A torre preta de a4 não tem defensor — a ' +
+        'dama alcança ela pela diagonal.',
+      explanation: 'Dxa4 ganha a torre, que estava realmente pendurada. ' +
+        'O cavalo de d5 era isca defendida: Dxd5 exd5 trocaria a dama ' +
+        'por cavalo e peão. Peça atacada nem sempre está fraca.'
+    },
+    {
+      id: 'tut-3', difficulty: 700, theme: 'Tutorial — fazer o lance',
+      turn: 'w',
+      lesson: 'Tutorial 3 de 4 — faça o lance: o rei preto está preso atrás ' +
+        'dos próprios peões. Ache o mate em 1 com a torre.',
+      pieces: [
+        { sq: 'g8', type: 'k', color: 'b' }, { sq: 'f7', type: 'p', color: 'b' },
+        { sq: 'g7', type: 'p', color: 'b' }, { sq: 'h7', type: 'p', color: 'b' },
+        { sq: 'g1', type: 'k', color: 'w' }, { sq: 'e1', type: 'r', color: 'w' },
+        { sq: 'f2', type: 'p', color: 'w' }, { sq: 'g2', type: 'p', color: 'w' },
+        { sq: 'h2', type: 'p', color: 'w' }
+      ],
+      solution: ['e1e8'],
+      hint: 'A última fileira está vazia e o rei não tem para onde fugir.',
+      explanation: 'Te8# — mate na última fileira: os peões de f7, g7 e h7 ' +
+        'que protegiam o rei viraram a parede da prisão dele.'
+    },
+    {
+      id: 'tut-4', difficulty: 800, theme: 'Tutorial — a tática continua',
+      turn: 'w',
+      lesson: 'Tutorial 4 de 4 — a tática pode continuar: faça o lance, o ' +
+        'adversário responde, e você fecha. Dê xeque com o cavalo mirando ' +
+        'também na dama preta.',
+      pieces: [
+        { sq: 'g8', type: 'k', color: 'b' }, { sq: 'd7', type: 'q', color: 'b' },
+        { sq: 'f7', type: 'p', color: 'b' }, { sq: 'g7', type: 'p', color: 'b' },
+        { sq: 'h7', type: 'p', color: 'b' },
+        { sq: 'g1', type: 'k', color: 'w' }, { sq: 'e4', type: 'n', color: 'w' },
+        { sq: 'f2', type: 'p', color: 'w' }, { sq: 'g2', type: 'p', color: 'w' },
+        { sq: 'h2', type: 'p', color: 'w' }
+      ],
+      solution: ['e4f6', 'g8h8', 'f6d7'],
+      hint: 'Cavalo em f6 dá xeque e ataca a dama ao mesmo tempo: isso é um garfo.',
+      explanation: 'Cf6+ é garfo: xeque no rei e ataque na dama. O rei foge ' +
+        'para h8 e o cavalo captura a dama em d7. Tática fechada em 2 lances.'
+    }
+  ];
+
+  var ACHIEVEMENTS = [
+    { id: 'bati-o-olho', name: 'Bati o olho', desc: 'Resolver a primeira posição sem erro.' },
+    { id: 'dez-de-dez', name: '10/10 sem sofrer', desc: 'Fechar o diário oficial com as 10 posições limpas.' },
+    { id: 'ta-pouco', name: 'Tá pouco, sofre mais', desc: 'Falhar em 3 posições seguidas e continuar jogando.' },
+    { id: 'the-rook', name: 'The rooooook!!!', desc: 'Resolver limpa uma posição cuja solução começa com lance de torre.' },
+    { id: 'rei-pelado', name: 'Rei pelado', desc: 'Resolver limpa uma posição de mate.' },
+    { id: 'volta-por-cima', name: 'Volta por cima', desc: 'Resolver uma posição depois de errar o lance.' },
+    { id: 'sequencia-5', name: 'Olho quente', desc: '5 posições limpas seguidas.' },
+    { id: 'loop-fechado', name: 'Loop fechado', desc: 'Completar 1 ciclo inteiro.' },
+    { id: 'metade-do-tempo', name: 'Metade do tempo', desc: 'Terminar um ciclo em até metade do tempo do primeiro.' },
+    { id: 'rating-1200', name: 'Rating 1200', desc: 'Chegar a 1200 de rating local.' },
+    { id: 'rating-1400', name: 'Rating 1400', desc: 'Chegar a 1400 de rating local.' }
+  ];
 
   /* ------------------------------------------------------------------ */
   /* Utilidades                                                          */
@@ -178,7 +227,6 @@
 
   function todayKey() { return dateKey(new Date()); }
 
-  // Soma dias a uma chave YYYY-MM-DD sem depender do fuso local.
   function keyAddDays(key, delta) {
     var p = String(key).split('-');
     var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + delta));
@@ -200,16 +248,13 @@
     return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1);
   }
 
-  // Segundos -> "47,3s" (1 casa decimal, vírgula) p/ resultado copiável.
-  function formatSecondsBR(sec) {
-    var v = Math.round(Math.max(0, sec) * 10) / 10;
-    return v.toFixed(1).replace('.', ',') + 's';
-  }
-
-  // Segundos -> "m:ss" (ex.: 187 -> "3:07").
+  // Segundos -> "m:ss" (ex.: 187 -> "3:07"); horas viram "1:02:03".
   function formatTime(sec) {
     var total = Math.max(0, Math.round(sec));
-    return Math.floor(total / 60) + ':' + pad2(total % 60);
+    var h = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var s = total % 60;
+    return h > 0 ? h + ':' + pad2(m) + ':' + pad2(s) : m + ':' + pad2(s);
   }
 
   function compareIds(a, b) {
@@ -246,59 +291,206 @@
     return arr;
   }
 
+  function nowMs() {
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  }
+
   /* ------------------------------------------------------------------ */
-  /* Salvamento (localStorage versionado)                                */
+  /* Salvamento (localStorage versionado, com migração do v1)            */
   /* ------------------------------------------------------------------ */
 
   function defaultSave() {
     return {
-      version: 1,
+      version: 2,
       rating: RATING_START,
-      seenIds: [],
-      dailyResults: {},
-      cycleHistory: [],
-      bestCycle: null,
+      seenIds: [],          // posições já concluídas (estreia queimada)
+      dailyResults: {},     // 'YYYY-MM-DD' -> resultado oficial do dia
+      cycleHistory: [],     // [{cycle, score, resolved, total, timeSec, ...}]
+      bestCycle: null,      // recorde válido (>= 27/30 limpas)
       achievements: {},
       settings: { sound: true, highContrast: false, tutorialSeen: false, youAreThis: false },
-      daysPlayed: 0,        // dias distintos jogados, acumulados (nunca reseta)
-      playedDates: []       // datas (YYYY-MM-DD) que compõem daysPlayed
+      daysPlayed: 0,
+      playedDates: [],
+      stats: { clean: 0, resolved: 0, revealed: 0 }
     };
   }
 
-  function loadSave() {
-    var save = defaultSave();
-    try {
-      var raw = window.localStorage.getItem(SAVE_KEY);
-      if (!raw) return save;
-      var data = JSON.parse(raw);
-      if (!data || typeof data !== 'object') return save;
-      // version != 1 (antiga, futura ou ausente): migra só os campos
-      // conhecidos e tipados abaixo e descarta o resto, sem quebrar.
-      // save.version sai sempre 1 (defaultSave).
-      if (typeof data.rating === 'number' && isFinite(data.rating)) {
-        save.rating = Math.max(100, Math.round(data.rating)); // piso 100
+  function isPlainObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+  function finiteNonNeg(v) {
+    return typeof v === 'number' && isFinite(v) && v >= 0;
+  }
+  function isDateKey(v) {
+    return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  }
+
+  // Achievements: só ids conhecidos, valor string/true (data do desbloqueio).
+  function sanitizeAchievements(data) {
+    var out = {};
+    if (!isPlainObject(data)) return out;
+    var known = {};
+    ACHIEVEMENTS.forEach(function (a) { known[a.id] = true; });
+    Object.keys(data).forEach(function (id) {
+      if (!known[id]) return;
+      var v = data[id];
+      if (typeof v === 'string' && v) out[id] = v;
+      else if (v === true) out[id] = true;
+    });
+    return out;
+  }
+
+  // dailyResults: mapa data -> resultado com números tipados; entrada
+  // inválida cai fora em vez de quebrar o painel depois.
+  function sanitizeDailyResults(data) {
+    var out = {};
+    if (!isPlainObject(data)) return out;
+    Object.keys(data).forEach(function (key) {
+      var r = data[key];
+      if (!isDateKey(key) || !isPlainObject(r)) return;
+      if (!finiteNonNeg(r.clean) || !finiteNonNeg(r.resolved) ||
+          !finiteNonNeg(r.total) || r.total <= 0 ||
+          !finiteNonNeg(r.timeSec)) return;
+      var entry = {
+        date: isDateKey(r.date) ? r.date : key,
+        clean: Math.min(Math.round(r.clean), Math.round(r.total)),
+        resolved: Math.min(Math.round(r.resolved), Math.round(r.total)),
+        total: Math.round(r.total),
+        timeSec: r.timeSec
+      };
+      entry.marks = typeof r.marks === 'string' ? r.marks : '';
+      if (typeof r.ratingAfter === 'number' && isFinite(r.ratingAfter)) {
+        entry.ratingAfter = Math.round(r.ratingAfter);
       }
+      if (typeof r.completedAt === 'string') entry.completedAt = r.completedAt;
+      out[key] = entry;
+    });
+    return out;
+  }
+
+  function sanitizeCycleEntry(r) {
+    if (!isPlainObject(r)) return null;
+    if (!finiteNonNeg(r.cycle) || r.cycle <= 0 ||
+        !finiteNonNeg(r.clean) || !finiteNonNeg(r.resolved) ||
+        !finiteNonNeg(r.total) || r.total <= 0 ||
+        !finiteNonNeg(r.timeSec)) return null;
+    var entry = {
+      cycle: Math.round(r.cycle),
+      clean: Math.min(Math.round(r.clean), Math.round(r.total)),
+      resolved: Math.min(Math.round(r.resolved), Math.round(r.total)),
+      total: Math.round(r.total),
+      timeSec: r.timeSec,
+      date: isDateKey(r.date) ? r.date : todayKey(),
+      // Recalculado pela regra atual (>=27/30 limpas), não pelo save:
+      // entrada antiga "válida" por resolvidas não vira recorde.
+      qualifies: Math.min(Math.round(r.clean), Math.round(r.total)) >=
+        (Math.round(r.total) === CYCLE_COUNT
+          ? CYCLE_RECORD_MIN : Math.ceil(Math.round(r.total) * 0.9))
+    };
+    if (typeof r.completedAt === 'string') entry.completedAt = r.completedAt;
+    return entry;
+  }
+
+  function sanitizeCycleHistory(data) {
+    if (!Array.isArray(data)) return [];
+    var out = [];
+    data.forEach(function (r) {
+      var entry = sanitizeCycleEntry(r);
+      if (entry) out.push(entry);
+    });
+    return out;
+  }
+
+  function sanitizeBestCycle(data) {
+    if (!isPlainObject(data)) return null;
+    if (!finiteNonNeg(data.timeSec) || !finiteNonNeg(data.clean) ||
+        !finiteNonNeg(data.resolved) || !finiteNonNeg(data.total) ||
+        data.total <= 0 || !finiteNonNeg(data.cycle)) return null;
+    // Recorde antigo que não atinge >=27/30 limpas não vale mais.
+    var recordMin = Math.round(data.total) === CYCLE_COUNT
+      ? CYCLE_RECORD_MIN : Math.ceil(Math.round(data.total) * 0.9);
+    if (Math.round(data.clean) < recordMin) return null;
+    return {
+      timeSec: data.timeSec,
+      clean: Math.round(data.clean),
+      resolved: Math.round(data.resolved),
+      total: Math.round(data.total),
+      cycle: Math.round(data.cycle),
+      date: isDateKey(data.date) ? data.date : todayKey()
+    };
+  }
+
+  // Copia só campos conhecidos e tipados de um save qualquer (v1 ou v2).
+  // Tipo errado em qualquer campo é descartado, nunca propagado.
+  function absorbSave(save, data, isV2) {
+    if (!isPlainObject(data)) return save;
+    if (typeof data.rating === 'number' && isFinite(data.rating)) {
+      save.rating = Math.max(RATING_FLOOR, Math.round(data.rating));
+    }
+    if (isPlainObject(data.settings)) {
+      save.settings.sound = data.settings.sound !== false;
+      save.settings.highContrast = data.settings.highContrast === true;
+      save.settings.tutorialSeen = data.settings.tutorialSeen === true;
+      save.settings.youAreThis = data.settings.youAreThis === true;
+    }
+    save.achievements = sanitizeAchievements(data.achievements);
+    if (Array.isArray(data.playedDates)) {
+      save.playedDates = data.playedDates.filter(isDateKey);
+    }
+    save.daysPlayed = Math.max(
+      finiteNonNeg(data.daysPlayed) ? Math.round(data.daysPlayed) : 0,
+      save.playedDates.length
+    );
+    if (isV2) {
+      // Campos cuja semântica mudou na reforma só vêm do save v2; do v1
+      // migram rating/preferências/conquistas/dias (os ids pf2-* estreiam
+      // de qualquer forma, então seenIds/daily/cycle antigos não valem).
       if (Array.isArray(data.seenIds)) {
         save.seenIds = data.seenIds.filter(function (id) {
           return typeof id === 'string' || typeof id === 'number';
         }).map(String);
       }
-      if (data.dailyResults && typeof data.dailyResults === 'object') save.dailyResults = data.dailyResults;
-      if (Array.isArray(data.cycleHistory)) save.cycleHistory = data.cycleHistory;
-      if (data.bestCycle && typeof data.bestCycle === 'object') save.bestCycle = data.bestCycle;
-      if (data.achievements && typeof data.achievements === 'object') save.achievements = data.achievements;
-      if (data.settings && typeof data.settings === 'object') {
-        save.settings.sound = data.settings.sound !== false;
-        save.settings.highContrast = data.settings.highContrast === true;
-        save.settings.tutorialSeen = data.settings.tutorialSeen === true;
-        save.settings.youAreThis = data.settings.youAreThis === true;
+      save.dailyResults = sanitizeDailyResults(data.dailyResults);
+      save.cycleHistory = sanitizeCycleHistory(data.cycleHistory);
+      save.bestCycle = sanitizeBestCycle(data.bestCycle);
+      if (isPlainObject(data.stats)) {
+        ['clean', 'resolved', 'revealed'].forEach(function (k) {
+          if (finiteNonNeg(data.stats[k])) {
+            save.stats[k] = Math.round(data.stats[k]);
+          }
+        });
       }
-      if (Array.isArray(data.playedDates)) save.playedDates = data.playedDates;
-      save.daysPlayed = Math.max(
-        typeof data.daysPlayed === 'number' ? data.daysPlayed : 0,
-        save.playedDates.length
-      );
-    } catch (e) { /* localStorage indisponível: joga sem salvar */ }
+    }
+    return save;
+  }
+
+  function readStoredSave(key) {
+    var raw = null;
+    try { raw = window.localStorage.getItem(key); }
+    catch (e) { return null; }
+    if (!raw) return null;
+    try {
+      var parsed = JSON.parse(raw);
+      return isPlainObject(parsed) ? parsed : null; // corrompido/tipo errado
+    } catch (e) {
+      return null; // JSON corrompido: quem chama cai para o próximo save
+    }
+  }
+
+  function loadSave() {
+    var save = defaultSave();
+    // v2 corrompido NÃO trava nem apaga o passado: cai para o v1 e,
+    // se ele também estiver corrompido/ausente, para o padrão.
+    var dataV2 = readStoredSave(SAVE_KEY);
+    if (dataV2) return absorbSave(save, dataV2, true);
+    var dataV1 = readStoredSave(SAVE_KEY_V1);
+    if (dataV1) {
+      absorbSave(save, dataV1, false);
+      // Grava já como v2 (o v1 fica intacto, por segurança). Se havia
+      // um v2 corrompido, ele é substituído por esta migração válida.
+      try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); }
+      catch (e) { /* segue sem salvar */ }
+    }
     return save;
   }
 
@@ -323,16 +515,22 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Dados das posições / peças                                          */
+  /* Motor de xadrez (lances legais)                                     */
+  /*                                                                     */
+  /* Estado: { board: {sq -> {type, color}}, turn: 'w'|'b',              */
+  /*           castling: {wK,wQ,bK,bQ}, ep: casa atrás do peão que       */
+  /*           acabou de andar duas casas (alvo do en passant) ou null } */
+  /* Lance:  { from, to, piece, color, capture: tipo|null,               */
+  /*           promotion: tipo|null, castle: 'K'|'Q'|null, epCapture,    */
+  /*           doublePush }                                              */
   /* ------------------------------------------------------------------ */
 
-  function allPositions() {
-    var list = Array.isArray(window.PEAO_POSITIONS) ? window.PEAO_POSITIONS.slice() : [];
-    list.sort(function (a, b) { return compareIds(a.id, b.id); });
-    return list;
-  }
+  function sqX(sq) { return FILES.indexOf(sq.charAt(0)); }
+  function sqY(sq) { return Number(sq.charAt(1)) - 1; } // 0 = fileira 1
+  function xySq(x, y) { return FILES.charAt(x) + (y + 1); }
+  function inside(x, y) { return x >= 0 && x < 8 && y >= 0 && y < 8; }
+  function opp(color) { return color === 'w' ? 'b' : 'w'; }
 
-  // Aceita 'k'/'K'/'king'/'rei' etc. e devolve a letra canônica k/q/r/b/n/p.
   function normalizeType(type) {
     var t = String(type || '').toLowerCase();
     var map = {
@@ -343,37 +541,377 @@
       n: 'n', knight: 'n', cavalo: 'n',
       p: 'p', pawn: 'p', peao: 'p', 'peão': 'p'
     };
-    return map[t] || t.charAt(0) || 'p';
+    return map[t] || 'p';
   }
 
-  function isWhite(color) {
+  function normalizeColor(color) {
     var c = String(color || '').toLowerCase();
-    // 'w'/'b' = white/black (notação padrão); também aceita branco/preto.
-    return c === 'w' || c === 'white' || c === 'branco' || c === 'branca';
-  }
-
-  function weakSquare(position) {
-    if (!position) return null;
-    var w = position.weak;
-    if (w && typeof w === 'object') return w.sq || null;
-    return w || null;
-  }
-
-  function pieceAt(position, sq) {
-    if (!position || !Array.isArray(position.pieces)) return null;
-    for (var i = 0; i < position.pieces.length; i++) {
-      if (position.pieces[i].sq === sq) return position.pieces[i];
-    }
-    return null;
+    return (c === 'b' || c === 'black' || c === 'preto' || c === 'preta') ? 'b' : 'w';
   }
 
   function describePiece(piece) {
     if (!piece) return 'peça';
     var type = normalizeType(piece.type);
-    var colorWord = isWhite(piece.color)
+    var colorWord = piece.color === 'w'
       ? (PIECE_FEMININE[type] ? 'branca' : 'branco')
       : (PIECE_FEMININE[type] ? 'preta' : 'preto');
     return (PIECE_NAME[type] || 'peça') + ' ' + colorWord;
+  }
+
+  // "a torre branca" / "o cavalo preto" — artigo pelo gênero da peça.
+  function describePieceWithArticle(piece) {
+    if (!piece) return 'a peça';
+    return pieceArticle(piece.type) + ' ' + describePiece(piece);
+  }
+
+  // Monta o estado a partir de uma posição do banco. Os direitos de
+  // roque são inferidos: rei e torre nas casas iniciais = pode rocar
+  // (a posição não traz essa informação; é a convenção dos puzzles).
+  function stateFromPosition(position) {
+    var board = {};
+    (position.pieces || []).forEach(function (piece) {
+      if (!piece || !/^[a-h][1-8]$/.test(String(piece.sq))) return;
+      board[piece.sq] = {
+        type: normalizeType(piece.type),
+        color: normalizeColor(piece.color)
+      };
+    });
+    function has(sq, type, color) {
+      var p = board[sq];
+      return !!p && p.type === type && p.color === color;
+    }
+    return {
+      board: board,
+      turn: normalizeColor(position.turn),
+      castling: {
+        wK: has('e1', 'k', 'w') && has('h1', 'r', 'w'),
+        wQ: has('e1', 'k', 'w') && has('a1', 'r', 'w'),
+        bK: has('e8', 'k', 'b') && has('h8', 'r', 'b'),
+        bQ: has('e8', 'k', 'b') && has('a8', 'r', 'b')
+      },
+      ep: null
+    };
+  }
+
+  function cloneState(state) {
+    var board = {};
+    for (var sq in state.board) {
+      board[sq] = { type: state.board[sq].type, color: state.board[sq].color };
+    }
+    return {
+      board: board,
+      turn: state.turn,
+      castling: {
+        wK: state.castling.wK, wQ: state.castling.wQ,
+        bK: state.castling.bK, bQ: state.castling.bQ
+      },
+      ep: state.ep
+    };
+  }
+
+  var KNIGHT_JUMPS = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
+  var KING_STEPS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  var ROOK_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  var BISHOP_DIRS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+  // A casa está atacada por alguma peça de `byColor`?
+  function isAttacked(board, sq, byColor) {
+    var x = sqX(sq), y = sqY(sq);
+    var i, nx, ny, p;
+    // Peões: um peão branco ataca de uma fileira abaixo; preto, de cima.
+    var pawnY = byColor === 'w' ? y - 1 : y + 1;
+    for (i = -1; i <= 1; i += 2) {
+      nx = x + i;
+      if (inside(nx, pawnY)) {
+        p = board[xySq(nx, pawnY)];
+        if (p && p.color === byColor && p.type === 'p') return true;
+      }
+    }
+    for (i = 0; i < KNIGHT_JUMPS.length; i++) {
+      nx = x + KNIGHT_JUMPS[i][0]; ny = y + KNIGHT_JUMPS[i][1];
+      if (!inside(nx, ny)) continue;
+      p = board[xySq(nx, ny)];
+      if (p && p.color === byColor && p.type === 'n') return true;
+    }
+    for (i = 0; i < KING_STEPS.length; i++) {
+      nx = x + KING_STEPS[i][0]; ny = y + KING_STEPS[i][1];
+      if (!inside(nx, ny)) continue;
+      p = board[xySq(nx, ny)];
+      if (p && p.color === byColor && p.type === 'k') return true;
+    }
+    function ray(dirs, types) {
+      for (var d = 0; d < dirs.length; d++) {
+        nx = x; ny = y;
+        while (true) {
+          nx += dirs[d][0]; ny += dirs[d][1];
+          if (!inside(nx, ny)) break;
+          p = board[xySq(nx, ny)];
+          if (!p) continue;
+          if (p.color === byColor && types.indexOf(p.type) !== -1) return true;
+          break; // qualquer peça bloqueia o raio
+        }
+      }
+      return false;
+    }
+    return ray(ROOK_DIRS, 'rq') || ray(BISHOP_DIRS, 'bq');
+  }
+
+  function findKing(board, color) {
+    for (var sq in board) {
+      if (board[sq].type === 'k' && board[sq].color === color) return sq;
+    }
+    return null;
+  }
+
+  function inCheck(state, color) {
+    var king = findKing(state.board, color);
+    return !!king && isAttacked(state.board, king, opp(color));
+  }
+
+  function makeMove(from, to, piece, capture) {
+    return {
+      from: from, to: to, piece: piece.type, color: piece.color,
+      capture: capture || null, promotion: null, castle: null,
+      epCapture: false, doublePush: false
+    };
+  }
+
+  // Lances pseudo-legais (sem filtrar rei em xeque; roque entra depois,
+  // porque ele tem regras próprias de xeque nas casas de passagem).
+  function pseudoMoves(state, color) {
+    var board = state.board;
+    var moves = [];
+    for (var from in board) {
+      var piece = board[from];
+      if (piece.color !== color) continue;
+      var x = sqX(from), y = sqY(from);
+      var i, nx, ny, to, target;
+      if (piece.type === 'p') {
+        var dir = color === 'w' ? 1 : -1;
+        var startY = color === 'w' ? 1 : 6;
+        var promoY = color === 'w' ? 7 : 0;
+        function pawnMove(toSq, capture, epCapture) {
+          if (sqY(toSq) === promoY) {
+            ['q', 'r', 'b', 'n'].forEach(function (promo) {
+              var m = makeMove(from, toSq, piece, capture);
+              m.promotion = promo;
+              m.epCapture = !!epCapture;
+              moves.push(m);
+            });
+          } else {
+            var m2 = makeMove(from, toSq, piece, capture);
+            m2.epCapture = !!epCapture;
+            moves.push(m2);
+          }
+        }
+        // Avanço simples e duplo (só com o caminho livre).
+        if (inside(x, y + dir) && !board[xySq(x, y + dir)]) {
+          pawnMove(xySq(x, y + dir), null, false);
+          if (y === startY && !board[xySq(x, y + 2 * dir)]) {
+            var dbl = makeMove(from, xySq(x, y + 2 * dir), piece, null);
+            dbl.doublePush = true;
+            moves.push(dbl);
+          }
+        }
+        // Capturas diagonais + en passant.
+        for (i = -1; i <= 1; i += 2) {
+          nx = x + i; ny = y + dir;
+          if (!inside(nx, ny)) continue;
+          to = xySq(nx, ny);
+          target = board[to];
+          if (target && target.color !== color) {
+            pawnMove(to, target.type, false);
+          } else if (!target && state.ep === to) {
+            var victim = board[xySq(nx, y)];
+            if (victim && victim.type === 'p' && victim.color !== color) {
+              pawnMove(to, 'p', true);
+            }
+          }
+        }
+      } else if (piece.type === 'n' || piece.type === 'k') {
+        var jumps = piece.type === 'n' ? KNIGHT_JUMPS : KING_STEPS;
+        for (i = 0; i < jumps.length; i++) {
+          nx = x + jumps[i][0]; ny = y + jumps[i][1];
+          if (!inside(nx, ny)) continue;
+          to = xySq(nx, ny);
+          target = board[to];
+          if (!target) moves.push(makeMove(from, to, piece, null));
+          else if (target.color !== color) moves.push(makeMove(from, to, piece, target.type));
+        }
+      } else {
+        var dirs = piece.type === 'r' ? ROOK_DIRS
+          : piece.type === 'b' ? BISHOP_DIRS
+          : ROOK_DIRS.concat(BISHOP_DIRS); // dama
+        dirs.forEach(function (d) {
+          nx = x; ny = y;
+          while (true) {
+            nx += d[0]; ny += d[1];
+            if (!inside(nx, ny)) break;
+            to = xySq(nx, ny);
+            target = board[to];
+            if (!target) {
+              moves.push(makeMove(from, to, piece, null));
+            } else {
+              if (target.color !== color) {
+                moves.push(makeMove(from, to, piece, target.type));
+              }
+              break;
+            }
+          }
+        });
+      }
+    }
+    return moves;
+  }
+
+  // Aplica o lance num estado NOVO (o original não muda).
+  function applyMove(state, move) {
+    var next = cloneState(state);
+    var piece = next.board[move.from];
+    delete next.board[move.from];
+    if (move.epCapture) {
+      // O peão capturado está ao lado, não na casa de destino.
+      delete next.board[move.to.charAt(0) + move.from.charAt(1)];
+    }
+    next.board[move.to] = {
+      type: move.promotion || piece.type,
+      color: piece.color
+    };
+    if (move.castle) {
+      var rank = piece.color === 'w' ? '1' : '8';
+      var rookFrom = (move.castle === 'K' ? 'h' : 'a') + rank;
+      var rookTo = (move.castle === 'K' ? 'f' : 'd') + rank;
+      next.board[rookTo] = next.board[rookFrom];
+      delete next.board[rookFrom];
+    }
+    // Direitos de roque: rei mexeu, torre mexeu ou foi capturada.
+    if (piece.type === 'k') {
+      if (piece.color === 'w') { next.castling.wK = false; next.castling.wQ = false; }
+      else { next.castling.bK = false; next.castling.bQ = false; }
+    }
+    var rookHomes = { a1: 'wQ', h1: 'wK', a8: 'bQ', h8: 'bK' };
+    if (rookHomes[move.from]) next.castling[rookHomes[move.from]] = false;
+    if (rookHomes[move.to]) next.castling[rookHomes[move.to]] = false;
+    next.ep = move.doublePush
+      ? move.from.charAt(0) + (Number(move.from.charAt(1)) + (piece.color === 'w' ? 1 : -1))
+      : null;
+    next.turn = opp(state.turn);
+    return next;
+  }
+
+  // Roque: direito vivo, caminho livre, rei não está em xeque nem
+  // atravessa casa atacada (o destino o filtro geral também confere).
+  function castlingMoves(state, color) {
+    var moves = [];
+    var rank = color === 'w' ? '1' : '8';
+    var kingSq = 'e' + rank;
+    var king = state.board[kingSq];
+    if (!king || king.type !== 'k' || king.color !== color) return moves;
+    if (inCheck(state, color)) return moves;
+    var sides = [
+      { side: 'K', right: color + 'K', empty: ['f', 'g'], pass: ['f', 'g'], to: 'g' },
+      { side: 'Q', right: color + 'Q', empty: ['d', 'c', 'b'], pass: ['d', 'c'], to: 'c' }
+    ];
+    sides.forEach(function (s) {
+      if (!state.castling[s.right]) return;
+      var clear = s.empty.every(function (f) { return !state.board[f + rank]; });
+      if (!clear) return;
+      var safe = s.pass.every(function (f) {
+        return !isAttacked(state.board, f + rank, opp(color));
+      });
+      if (!safe) return;
+      var m = makeMove(kingSq, s.to + rank, king, null);
+      m.castle = s.side;
+      moves.push(m);
+    });
+    return moves;
+  }
+
+  // Lances legais de verdade: pseudo-legais que não deixam o próprio
+  // rei em xeque (isso cobre pinos, xeque descoberto e o en passant
+  // que abre a fileira) + roques válidos.
+  function legalMoves(state, color) {
+    var legal = pseudoMoves(state, color).filter(function (move) {
+      return !inCheck(applyMove(state, move), color);
+    });
+    return legal.concat(castlingMoves(state, color));
+  }
+
+  function moveToUci(move) {
+    return move.from + move.to + (move.promotion || '');
+  }
+
+  // Acha o lance legal correspondente a um UCI ('e2e4', 'e7e8q').
+  // Sem letra de promoção no UCI, aceita a promoção a dama.
+  function findLegalMove(state, uci) {
+    var u = String(uci || '').toLowerCase();
+    if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u)) return null;
+    var moves = legalMoves(state, state.turn);
+    var fallback = null;
+    for (var i = 0; i < moves.length; i++) {
+      if (moveToUci(moves[i]) === u) return moves[i];
+      if (u.length === 4 && moves[i].from === u.slice(0, 2) &&
+          moves[i].to === u.slice(2, 4) && moves[i].promotion === 'q') {
+        fallback = moves[i];
+      }
+    }
+    return fallback;
+  }
+
+  // Notação curta em português (Dh5+, Txe8#, O-O, e8=D) p/ lista de
+  // lances e mensagens. Desambiguação simples quando duas peças iguais
+  // alcançam a mesma casa.
+  function moveNotation(state, move) {
+    if (move.castle) {
+      var castleText = move.castle === 'K' ? 'O-O' : 'O-O-O';
+      return castleText + checkSuffix(state, move);
+    }
+    var text = '';
+    if (move.piece === 'p') {
+      if (move.capture) text += move.from.charAt(0) + 'x';
+      text += move.to;
+      if (move.promotion) text += '=' + PIECE_LETTER[move.promotion];
+    } else {
+      text += PIECE_LETTER[move.piece];
+      var rivals = legalMoves(state, move.color).filter(function (m) {
+        return m.piece === move.piece && m.to === move.to && m.from !== move.from;
+      });
+      if (rivals.length) {
+        var sameFile = rivals.some(function (m) {
+          return m.from.charAt(0) === move.from.charAt(0);
+        });
+        text += sameFile ? move.from : move.from.charAt(0);
+      }
+      if (move.capture) text += 'x';
+      text += move.to;
+    }
+    return text + checkSuffix(state, move);
+  }
+
+  function checkSuffix(state, move) {
+    var next = applyMove(state, move);
+    if (!inCheck(next, next.turn)) return '';
+    return legalMoves(next, next.turn).length === 0 ? '#' : '+';
+  }
+
+  function isMateAfter(state, move) {
+    var next = applyMove(state, move);
+    return inCheck(next, next.turn) && legalMoves(next, next.turn).length === 0;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Banco de posições: diário e conjunto do ciclo                       */
+  /* ------------------------------------------------------------------ */
+
+  function allPositions() {
+    var list = Array.isArray(window.PEAO_POSITIONS) ? window.PEAO_POSITIONS.slice() : [];
+    // Só entra posição jogável: tem solução e os dois reis no tabuleiro.
+    list = list.filter(function (pos) {
+      return pos && Array.isArray(pos.solution) && pos.solution.length &&
+        Array.isArray(pos.pieces) && pos.pieces.length;
+    });
+    list.sort(function (a, b) { return compareIds(a.id, b.id); });
+    return list;
   }
 
   function dailyPositions(dateStr) {
@@ -381,22 +919,30 @@
     return shuffled(allPositions(), rand).slice(0, DAILY_COUNT);
   }
 
-  function cyclePositions(cycleNumber) {
-    // Conjunto curado CYCLE_IDS, ordem embaralhada com seed do nº do ciclo.
-    var byId = {};
-    allPositions().forEach(function (pos) { byId[String(pos.id)] = pos; });
+  // Conjunto FIXO do ciclo: 30 posições representativas do banco inteiro
+  // (amostra uniforme ordenada por dificuldade, desempate por id — com o
+  // mesmo banco, são sempre as mesmas 30). A ordem embaralha a cada ciclo.
+  function cycleSet() {
+    var bank = allPositions().slice().sort(function (a, b) {
+      var da = typeof a.difficulty === 'number' ? a.difficulty : 1000;
+      var db = typeof b.difficulty === 'number' ? b.difficulty : 1000;
+      return da !== db ? da - db : compareIds(a.id, b.id);
+    });
+    if (bank.length <= CYCLE_COUNT) return bank;
     var chosen = [];
-    CYCLE_IDS.forEach(function (id) { if (byId[id]) chosen.push(byId[id]); });
-    if (chosen.length < CYCLE_COUNT) {
-      // Banco menor/diferente do esperado: completa sem repetir.
-      allPositions().forEach(function (pos) {
-        if (chosen.length < CYCLE_COUNT && CYCLE_IDS.indexOf(String(pos.id)) === -1) {
-          chosen.push(pos);
-        }
-      });
+    var used = {};
+    for (var i = 0; i < CYCLE_COUNT; i++) {
+      var idx = Math.round(i * (bank.length - 1) / (CYCLE_COUNT - 1));
+      while (used[idx] && idx < bank.length - 1) idx++;
+      used[idx] = true;
+      chosen.push(bank[idx]);
     }
+    return chosen;
+  }
+
+  function cyclePositions(cycleNumber) {
     var rand = seededRandom('peao-fraco-ciclo:' + (cycleNumber || 1));
-    return shuffled(chosen.slice(0, CYCLE_COUNT), rand);
+    return shuffled(cycleSet(), rand);
   }
 
   /* ------------------------------------------------------------------ */
@@ -436,39 +982,57 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Estado da sessão                                                    */
+  /* Estado da sessão e da posição atual                                 */
   /* ------------------------------------------------------------------ */
 
   var squares = {};        // sq -> elemento .square
+  var orientation = 'w';   // cor embaixo no tabuleiro (a do jogador)
   var cursorSq = 'e4';
-  var session = null;      // sessão atual (demo/diário/ciclo)
+  var session = null;      // sessão atual (tutorial/diário/ciclo)
+  var current = null;      // posição sendo jogada agora
   var tickInterval = null;
+  var pendingTimers = [];  // setTimeouts canceláveis ao trocar de sessão
   var lastCopyText = '';
   var lastResultMode = null;
+  var drag = null;         // arrastar em andamento (pointer events)
+  var suppressClickUntil = 0;
+  var promotionPending = null; // {from, to} aguardando escolha no diálogo
+
+  function later(fn, ms) {
+    var id = setTimeout(function () {
+      pendingTimers = pendingTimers.filter(function (t) { return t !== id; });
+      fn();
+    }, ms);
+    pendingTimers.push(id);
+    return id;
+  }
+
+  function clearTimers() {
+    if (tickInterval !== null) { clearInterval(tickInterval); tickInterval = null; }
+    pendingTimers.forEach(function (id) { clearTimeout(id); });
+    pendingTimers = [];
+  }
 
   function newSession(mode, positions, extra) {
     var s = {
-      mode: mode,                 // 'demo' | 'daily' | 'cycle'
+      mode: mode,                 // 'tutorial' | 'daily' | 'cycle'
       positions: positions,
       index: 0,
-      score: 0,
-      answered: 0,
-      results: [],                // true=✓ false=✕ null/undefined=— (sem resposta)
-      streak: 0,
-      errorStreak: 0,
-      pendingSuffer: false,       // errou 3 seguidas; falta "continuar"
-      locked: false,              // mostrando explicação, aguardando o gesto de avançar
+      results: [],                // {clean, resolved, revealed} por posição
+      cleanCount: 0,
+      resolvedCount: 0,           // resolvidas sem revelar
+      streak: 0,                  // posições limpas seguidas
+      errorStreak: 0,             // posições falhadas seguidas
+      pendingSuffer: false,       // falhou 3 seguidas; falta "continuar"
       finished: false,
-      clockStarted: false,        // diário: relógio após o 1º clique
-      startedAt: 0,               // performance.now() do 1º clique (diário)
-      activeMs: 0,                // ciclo: tempo ativo acumulado
-      lastTickAt: 0,
-      dateStr: null,              // diário: data jogada
-      isReplay: false,            // diário já feito: não muda rating
+      clockStarted: mode === 'cycle', // diário: relógio no 1º gesto
+      activeMs: 0,                // tempo ativo de resolução acumulado
+      lastTickAt: nowMs(),
+      dateStr: null,
+      isReplay: false,
       cycleNumber: 0,
       newAchievements: []
     };
-    for (var i = 0; i < positions.length; i++) s.results.push(null);
     if (extra) {
       for (var k in extra) s[k] = extra[k];
     }
@@ -484,16 +1048,21 @@
   /* Tabuleiro                                                           */
   /* ------------------------------------------------------------------ */
 
+  // (Re)constrói as 64 casas na orientação do jogador da posição atual.
   function buildBoard() {
     var board = $('board');
     if (!board) return;
     board.innerHTML = '';
     board.setAttribute('role', 'group');
     board.setAttribute('aria-label',
-      'Tabuleiro. Clique numa peça ou use setas/WASD para mover o cursor e Enter/Espaço para confirmar.');
+      'Tabuleiro. Selecione uma peça sua e a casa de destino: clique, ' +
+      'arraste, ou use as setas e Enter. Esc cancela a seleção.');
+    board.style.touchAction = 'none'; // arrastar no toque sem rolar a página
     squares = {};
-    for (var rank = 8; rank >= 1; rank--) {
-      for (var f = 0; f < 8; f++) {
+    var ranks = orientation === 'w' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
+    var files = orientation === 'w' ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+    ranks.forEach(function (rank) {
+      files.forEach(function (f) {
         var sq = FILES.charAt(f) + rank;
         var btn = document.createElement('button');
         btn.type = 'button';
@@ -501,94 +1070,169 @@
         btn.setAttribute('data-sq', sq);
         btn.tabIndex = sq === cursorSq ? 0 : -1; // roving tabindex
         btn.setAttribute('aria-label', sq + ', casa vazia');
+        btn.addEventListener('pointerdown', onPointerDown);
+        btn.addEventListener('pointermove', onPointerMove);
+        btn.addEventListener('pointerup', onPointerUp);
+        btn.addEventListener('pointercancel', onPointerCancel);
         btn.addEventListener('click', onSquareClick);
         board.appendChild(btn);
         squares[sq] = btn;
-      }
-    }
+      });
+    });
   }
 
-  function pieceHtml(piece, isYou) {
-    var type = normalizeType(piece.type);
-    var letter = PIECE_LETTER[type] || '?';
-    var svg = '';
+  function pieceSvg(type, color) {
     try {
-      if (window.PiecesSVG && typeof window.PiecesSVG.svg === 'function') {
-        svg = window.PiecesSVG.svg(piece.type, piece.color, {
+      var api = window.PEAO_PIECES || window.PiecesSVG;
+      if (api && typeof api.svg === 'function') {
+        return api.svg(type, color, {
           highContrast: save.settings.highContrast
         }) || '';
       }
-    } catch (e) { svg = ''; }
+    } catch (e) { /* sem SVG, a letra da peça ainda identifica */ }
+    return '';
+  }
+
+  // animateEntry só na PRIMEIRA renderização da posição: o CSS anima
+  // .piece svg (piece-in) a cada innerHTML novo, então nas demais
+  // renderizações (seleção, lance, flash) a animação é desligada
+  // inline no SVG para não repetir a entrada das peças.
+  function pieceHtml(piece, isYou, animateEntry) {
+    var letter = PIECE_LETTER[piece.type] || '?';
+    var svg = pieceSvg(piece.type, piece.color);
+    if (!animateEntry && svg.indexOf('<svg') !== -1 &&
+        svg.indexOf('style=') === -1) {
+      svg = svg.replace('<svg', '<svg style="animation:none"');
+    }
     return '<span class="piece' + (isYou ? ' you-are-this' : '') +
+      (animateEntry ? ' piece-enter' : '') +
       '" aria-hidden="true">' + svg + '</span>' +
-      '<span class="piece-label" aria-hidden="true">' + letter + '</span>';
+      '<span class="piece-label" aria-hidden="true">' + letter + '</span>' +
+      (isYou ? '<span class="you-badge" aria-hidden="true">VOCÊ</span>' : '');
   }
 
-  // Lado caçador = cor oposta à da peça fraca da posição atual.
-  function hunterIsWhite(position) {
-    var weakPiece = position ? pieceAt(position, weakSquare(position)) : null;
-    return weakPiece ? !isWhite(weakPiece.color) : null;
-  }
+  // Desenha o estado atual: peças, seleção, destinos legais, último
+  // lance, rei em xeque, selo VOCÊ e cursor. Nada depende só de cor:
+  // destinos legais e capturas têm classes próprias + texto no
+  // aria-label, e toda peça carrega a letra (R/D/T/B/C/P).
+  function renderBoard() {
+    if (!current) return;
+    var animateEntry = !current.hasRendered;
+    current.hasRendered = true;
+    var state = current.state;
+    var playerColor = current.playerColor;
+    var legalFromSelected = current.selected
+      ? legalMoves(state, playerColor).filter(function (m) {
+          return m.from === current.selected;
+        })
+      : [];
+    var targetBySq = {};
+    legalFromSelected.forEach(function (m) { targetBySq[m.to] = m; });
+    var checkedKing = null;
+    ['w', 'b'].forEach(function (color) {
+      if (inCheck(state, color)) checkedKing = findKing(state.board, color);
+    });
 
-  function isYouPiece(position, piece) {
-    if (!save.settings.youAreThis) return false;
-    var hunter = hunterIsWhite(position);
-    return hunter !== null && isWhite(piece.color) === hunter;
-  }
-
-  // (Re)desenha só as peças, preservando as marcas da casa
-  // (.correct/.wrong/.weak-reveal = ✓/✕ no CSS ::before) e o cursor.
-  // Usado ao trocar contraste/EU SOU ESSE inclusive durante a pausa.
-  function redrawPieces(position) {
-    var sq;
-    for (sq in squares) {
-      squares[sq].classList.remove('you-are-this');
-      squares[sq].innerHTML = '';
-      squares[sq].setAttribute('aria-label', sq + ', casa vazia');
-    }
-    if (position && Array.isArray(position.pieces)) {
-      position.pieces.forEach(function (piece) {
-        var cell = squares[piece.sq];
-        if (!cell) return;
-        var you = isYouPiece(position, piece);
-        cell.innerHTML = pieceHtml(piece, you);
-        cell.setAttribute('aria-label', piece.sq + ', ' + describePiece(piece) +
-          (you ? ', você' : ''));
-      });
-    }
-  }
-
-  function renderPosition(position) {
-    var sq;
-    for (sq in squares) {
-      squares[sq].classList.remove('correct', 'wrong', 'weak-reveal', 'bait');
-    }
-    redrawPieces(position);
-    updateCursor();
-  }
-
-  function updateCursor() {
     for (var sq in squares) {
-      squares[sq].classList.toggle('cursor', sq === cursorSq);
-      squares[sq].tabIndex = sq === cursorSq ? 0 : -1; // roving tabindex
+      var cell = squares[sq];
+      var piece = state.board[sq];
+      var isYou = save.settings.youAreThis && piece && piece.color === playerColor;
+      cell.innerHTML = piece ? pieceHtml(piece, isYou, animateEntry) : '';
+      cell.classList.toggle('selected', sq === current.selected);
+      cell.classList.toggle('legal-target', !!targetBySq[sq] && !targetBySq[sq].capture);
+      cell.classList.toggle('capture-target', !!targetBySq[sq] && !!targetBySq[sq].capture);
+      cell.classList.toggle('last-move',
+        !!current.lastMove && (sq === current.lastMove.from || sq === current.lastMove.to));
+      cell.classList.toggle('in-check', sq === checkedKing);
+      cell.classList.toggle('you-are-this', !!isYou);
+      cell.classList.toggle('correct',
+        !!current.flash && current.flash.sq === sq && current.flash.cls === 'correct');
+      cell.classList.toggle('wrong',
+        !!current.flash && current.flash.sq === sq && current.flash.cls === 'wrong');
+      cell.classList.toggle('cursor', sq === cursorSq);
+      cell.tabIndex = sq === cursorSq ? 0 : -1;
+      var label = sq + ', ' + (piece ? describePiece(piece) : 'casa vazia');
+      if (isYou) label += ', você';
+      if (sq === current.selected) label += ', selecionada';
+      if (targetBySq[sq]) {
+        label += targetBySq[sq].capture ? ', captura legal' : ', destino legal';
+      }
+      if (sq === checkedKing) label += ', rei em xeque';
+      cell.setAttribute('aria-label', label);
     }
+  }
+
+  // Animação simples do lance (FLIP): a peça desliza da casa de origem
+  // para a de destino. Sem animação se o sistema pede menos movimento.
+  function renderBoardAnimated(move) {
+    var fromCell = move && squares[move.from];
+    var fromPiece = fromCell && fromCell.querySelector
+      ? fromCell.querySelector('.piece') : null;
+    var fromRect = null;
+    try {
+      if (fromPiece && fromPiece.getBoundingClientRect) {
+        fromRect = fromPiece.getBoundingClientRect();
+      }
+    } catch (e) { fromRect = null; }
+    renderBoard();
+    if (!move || !fromRect || !fromRect.width) return;
+    try {
+      if (window.matchMedia &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      var toCell = squares[move.to];
+      var toPiece = toCell && toCell.querySelector
+        ? toCell.querySelector('.piece') : null;
+      if (!toPiece || !toPiece.getBoundingClientRect) return;
+      var toRect = toPiece.getBoundingClientRect();
+      var dx = fromRect.left - toRect.left;
+      var dy = fromRect.top - toRect.top;
+      if (!dx && !dy) return;
+      toPiece.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+      toPiece.style.transition = 'none';
+      var release = function () {
+        toPiece.style.transition = 'transform 220ms ease';
+        toPiece.style.transform = '';
+      };
+      if (window.requestAnimationFrame) requestAnimationFrame(release);
+      else release();
+    } catch (e) { /* animação é enfeite: nunca quebra o lance */ }
   }
 
   function setCursor(sq, focus) {
     if (!squares[sq]) return;
     cursorSq = sq;
-    updateCursor();
+    for (var s in squares) {
+      squares[s].classList.toggle('cursor', s === cursorSq);
+      squares[s].tabIndex = s === cursorSq ? 0 : -1;
+    }
     if (focus) {
       try { squares[sq].focus({ preventScroll: true }); }
       catch (e) { squares[sq].focus(); }
     }
   }
 
-  // ✓/✕ vêm do CSS ::before de .correct/.wrong/.weak-reveal + texto em
-  // #message — sem span.feedback-mark duplicado no DOM.
+  // Lista de lances da posição (pares jogador/adversário).
+  function renderMoveList() {
+    var list = $('moveList');
+    if (!list) return;
+    list.innerHTML = '';
+    if (!current || !current.history.length) {
+      var empty = document.createElement('li');
+      empty.textContent = 'Nenhum lance ainda.';
+      list.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < current.history.length; i += 2) {
+      var li = document.createElement('li');
+      var pair = (i / 2 + 1) + '. ' + current.history[i];
+      if (current.history[i + 1]) pair += ' ' + current.history[i + 1];
+      li.textContent = pair;
+      list.appendChild(li);
+    }
+  }
 
   /* ------------------------------------------------------------------ */
-  /* HUD / mensagens                                                     */
+  /* HUD / mensagens / botões da posição                                 */
   /* ------------------------------------------------------------------ */
 
   function setMessage(text) {
@@ -611,8 +1255,6 @@
   }
 
   function updateRatingDisplay() {
-    // Contrato: o HTML já rotula ("Rating local (provisório):"); aqui vai
-    // só o valor, sem duplicar a palavra Rating.
     var el = $('ratingValue');
     if (el) el.textContent = Math.round(save.rating);
   }
@@ -630,43 +1272,65 @@
         'Tutorial';
     }
     if (progressEl) {
-      progressEl.textContent = session.mode === 'demo'
-        ? 'Tutorial ' + Math.min(session.index + 1, session.positions.length) +
-          ' de ' + session.positions.length
-        : 'Posição ' + Math.min(session.index + 1, session.positions.length) +
-          ' de ' + session.positions.length;
+      progressEl.textContent = 'Posição ' +
+        Math.min(session.index + 1, session.positions.length) +
+        ' de ' + session.positions.length;
     }
-    if (scoreEl) scoreEl.textContent = 'Acertos: ' + session.score;
+    if (scoreEl) {
+      scoreEl.textContent = '✓ ' + session.cleanCount + ' limpas · ' +
+        session.resolvedCount + ' resolvidas';
+    }
     if (streakEl) streakEl.textContent = 'Sequência: ' + session.streak;
     updateTimerDisplay();
   }
 
-  // Tempo de decisão acumulado (diário e ciclo): só conta aguardando
-  // clique, com a aba visível. Explicação/pausa não custa tempo.
+  // Tempo ativo de resolução: só conta com posição aberta aguardando
+  // lance, aba visível (e, no diário, depois do primeiro gesto). Ler a
+  // explicação entre posições não custa tempo. Sem limite: conta p/ cima.
   function accumulateClock(now) {
     if (!session) return;
-    var counting = !session.locked && !session.finished && !document.hidden &&
-      (session.mode === 'cycle' ||
-        (session.mode === 'daily' && session.clockStarted));
+    var counting = session.clockStarted && !session.finished &&
+      !!current && !current.done && !document.hidden;
     if (counting) session.activeMs += Math.max(0, now - session.lastTickAt);
     session.lastTickAt = now;
-  }
-
-  function dailyElapsedSec() {
-    if (!session || !session.clockStarted) return 0;
-    return session.activeMs / 1000;
   }
 
   function updateTimerDisplay() {
     var el = $('hudTimer');
     if (!el || !session) return;
-    if (session.mode === 'daily') {
-      var remaining = Math.max(0, DAILY_SECONDS - dailyElapsedSec());
-      el.textContent = formatTime(Math.ceil(remaining));
-    } else if (session.mode === 'cycle') {
-      el.textContent = formatTime(session.activeMs / 1000);
-    } else {
-      el.textContent = 'Livre';
+    el.textContent = session.mode === 'tutorial'
+      ? 'Livre'
+      : formatTime(session.activeMs / 1000);
+  }
+
+  function startClockIfNeeded() {
+    if (session && !session.clockStarted && session.mode !== 'tutorial') {
+      session.clockStarted = true;
+      session.lastTickAt = nowMs();
+      updateTimerDisplay();
+    }
+  }
+
+  // Dica/Revelar só com posição aberta; Próxima só depois de fechar.
+  // Com o diálogo de promoção aberto, os três ficam travados.
+  function updateActionButtons() {
+    var open = !!current && !current.done && !current.locked &&
+      !!session && !session.finished && !promotionPending;
+    var hint = $('btnHint');
+    var reveal = $('btnReveal');
+    var next = $('btnNext');
+    if (hint) hint.disabled = !open;
+    if (reveal) reveal.disabled = !open;
+    if (next) {
+      var show = !!current && current.done && !!session && !session.finished;
+      next.hidden = !show;
+      next.disabled = !show || !!promotionPending;
+      if (show) {
+        var last = session.index >= session.positions.length - 1;
+        next.textContent = session.mode === 'tutorial'
+          ? (last ? 'Recomeçar o tutorial' : 'Próxima lição')
+          : (last ? 'Ver resultado' : 'Próxima posição');
+      }
     }
   }
 
@@ -674,22 +1338,51 @@
   /* Rating + conquistas                                                 */
   /* ------------------------------------------------------------------ */
 
-  // Elo K=32 contra a difficulty; só na estreia da posição. Tempo fora.
-  function applyRating(position, correct) {
-    // Replay não queima a estreia: só marca vista quem responde valendo.
-    // (Timeout sem resposta nem chega aqui — posição sem resposta não marca.)
-    if (session && session.mode === 'daily' && session.isReplay) return 0;
-    var id = String(position.id);
-    var firstTime = !seenIds[id];
-    seenIds[id] = true;
-    if (!firstTime) return 0;
+  // Marca a posição como vista no primeiro lance LEGAL (ilegal não
+  // queima a estreia; tutorial nunca marca). Persiste na hora: sair
+  // da página depois disso não devolve a estreia.
+  function markSeenOnFirstLegalMove() {
+    if (!session || session.mode === 'tutorial' || !current) return;
+    if (current.legalMoveMade) return;
+    current.legalMoveMade = true;
+    seenIds[String(current.position.id)] = true;
+    persist();
+  }
+
+  // Elo K=32 contra a difficulty, SÓ na estreia da posição (tutorial
+  // não conta). Liquida UMA vez: no primeiro erro/dica nível 2/revelar
+  // (derrota, na hora — abandonar depois não escapa) ou na conclusão
+  // limpa (vitória). Devolve a variação; chamadas seguintes devolvem
+  // a mesma variação sem liquidar de novo. Não-estreia devolve null.
+  function settleRating(position, clean) {
+    if (!session || session.mode === 'tutorial' || !current) return null;
+    if (current.ratingSettled) return current.ratingDelta;
+    current.ratingSettled = true;
+    if (!current.isDebut) {
+      current.ratingDelta = null;
+      return null;
+    }
+    seenIds[String(position.id)] = true;
     var difficulty = typeof position.difficulty === 'number' ? position.difficulty : 1000;
     var expected = 1 / (1 + Math.pow(10, (difficulty - save.rating) / 400));
-    var delta = RATING_K * ((correct ? 1 : 0) - expected);
-    save.rating = Math.max(100, Math.round(save.rating + delta)); // piso 100
+    var before = save.rating;
+    save.rating = Math.max(RATING_FLOOR,
+      Math.round(save.rating + RATING_K * ((clean ? 1 : 0) - expected)));
+    current.ratingDelta = save.rating - before;
     updateRatingDisplay();
     checkRatingAchievements();
-    return delta;
+    persist(); // liquidado e salvo na hora, mesmo se abandonar a posição
+    return current.ratingDelta;
+  }
+
+  function ratingNote(delta) {
+    if (!session || session.mode === 'tutorial') return '';
+    if (!current || !current.isDebut || delta === null) {
+      return ' Rating não muda: essa posição você já conhecia.';
+    }
+    var sign = delta > 0 ? '+' : delta < 0 ? '−' : '±';
+    return ' Rating ' + sign + Math.abs(delta) +
+      ' (agora ' + Math.round(save.rating) + ').';
   }
 
   function unlockAchievement(id) {
@@ -697,7 +1390,9 @@
     save.achievements[id] = new Date().toISOString();
     var def = null;
     ACHIEVEMENTS.forEach(function (a) { if (a.id === id) def = a; });
-    if (def && session && session.mode !== 'demo') session.newAchievements.push(def.name);
+    if (def && session && session.mode !== 'tutorial') {
+      session.newAchievements.push(def.name);
+    }
     renderAchievements();
     persist();
     return true;
@@ -726,10 +1421,6 @@
   /* Fluxo da sessão                                                     */
   /* ------------------------------------------------------------------ */
 
-  function clearTimers() {
-    if (tickInterval !== null) { clearInterval(tickInterval); tickInterval = null; }
-  }
-
   function hideResult() {
     var panel = $('resultPanel');
     if (!panel) return;
@@ -738,10 +1429,10 @@
     panel.classList.remove('visible');
   }
 
-  function showResult(html) {
+  function showResult(text) {
     var panel = $('resultPanel');
-    var text = $('resultText');
-    if (text) text.innerHTML = html;
+    var textEl = $('resultText');
+    if (textEl) textEl.textContent = text;
     if (!panel) return;
     panel.hidden = false;
     panel.style.display = '';
@@ -751,183 +1442,528 @@
   function startSession(mode, positions, extra) {
     clearTimers();
     hideResult();
+    closePromotion(null);
     session = newSession(mode, positions, extra);
-    if (mode === 'cycle') {
-      session.lastTickAt = performance.now();
-      tickInterval = setInterval(onTick, 100);
-    } else if (mode === 'daily') {
-      tickInterval = setInterval(onTick, 100);
-    }
+    tickInterval = setInterval(onTick, 250);
     presentPosition();
-  }
-
-  function presentPosition() {
-    var position = currentPosition();
-    if (!position) { finishSession(false); return; }
-    session.locked = false;
-    session.lastTickAt = performance.now();
-    renderPosition(position);
-    setExplanation('');
-    if (session.mode === 'demo') {
-      setCaption('Tutorial jogável — encontre a peça fraca (não vale rating).');
-      setMessage(position.lesson ||
-        'Bati o olho: clique na peça fraca. Quando quiser valer, comece o diário ou um ciclo.');
-    } else if (session.mode === 'daily') {
-      setCaption('Posição ' + (session.index + 1) + ' de ' + session.positions.length +
-        ' — encontre a peça fraca.');
-      setMessage(session.clockStarted
-        ? 'Encontre a peça fraca.'
-        : 'Encontre a peça fraca. O relógio de ' + DAILY_SECONDS +
-        's de decisão começa no seu primeiro clique; ler a explicação não conta.');
-    } else {
-      setCaption('Ciclo ' + session.cycleNumber + ' — posição ' + (session.index + 1) +
-        ' de ' + session.positions.length + ': encontre a peça fraca.');
-      setMessage('Encontre a peça fraca.');
-    }
-    updateHud();
-    updateFeedbackLink();
   }
 
   function onTick() {
     if (!session || session.finished) return;
-    accumulateClock(performance.now());
+    accumulateClock(nowMs());
     updateTimerDisplay();
-    if (session.mode === 'daily' && session.clockStarted &&
-        dailyElapsedSec() >= DAILY_SECONDS) {
-      finishSession(true); // timeout só aguardando clique (pausa não conta)
-    }
   }
 
-  function startDailyClockIfNeeded() {
-    if (session && session.mode === 'daily' && !session.clockStarted) {
-      session.clockStarted = true;
-      session.startedAt = performance.now();
-      session.lastTickAt = session.startedAt;
-      updateTimerDisplay();
-    }
-  }
-
-  // Só é chamado pelo gesto do jogador (clique/Enter/Espaço com a
-  // explicação na tela) — nunca por timer (DESIGN §7). Avançar da última
-  // posição encerra o modo (demo volta ao início do tutorial).
-  function advance() {
-    if (!session || session.finished) return;
-    session.index += 1;
-    if (session.mode === 'demo') {
-      if (session.index >= session.positions.length) session.index = 0;
-      presentPosition();
-      return;
-    }
-    if (session.index >= session.positions.length) {
-      finishSession(false);
-    } else {
-      presentPosition();
-    }
-  }
-
-  // Clique/tecla de confirmação numa casa.
-  function answer(sq) {
-    if (!session || session.finished) return;
-    // Explicação na tela: este clique/Enter/Espaço é o gesto de avançar.
-    // O gesto que respondeu não chega aqui de novo (um evento só, Espaço
-    // tem o keyup neutralizado e tecla repetida é ignorada no keydown).
-    if (session.locked) { advance(); return; }
-
+  function presentPosition() {
     var position = currentPosition();
-    if (!position) return;
+    if (!position) { finishSession(); return; }
+    var state = stateFromPosition(position);
+    current = {
+      position: position,
+      state: state,
+      playerColor: state.turn,
+      ply: 0,                 // próximo lance da solução a ser feito
+      selected: null,
+      lastMove: null,
+      flash: null,            // {sq, cls: 'correct'|'wrong'} transitório
+      history: [],            // notações dos lances já feitos
+      failed: false,          // já errou / dica 2 / revelou (não é limpa)
+      wrongCount: 0,
+      hintLevel: 0,
+      hintCost: false,        // dica nível 2 custou o "limpa"
+      revealed: false,
+      hasRendered: false,     // animação de entrada só na 1ª renderização
+      // Estreia decidida ao apresentar (antes de marcar vista): o
+      // primeiro lance legal marca vista; rating liquida uma vez só.
+      isDebut: session.mode !== 'tutorial' && !seenIds[String(position.id)],
+      legalMoveMade: false,
+      ratingSettled: false,
+      ratingDelta: null,
+      done: false,            // resolvida ou revelada (aguardando Próxima)
+      locked: false           // aguardando resposta do adversário/revelação
+    };
+    orientation = current.playerColor;
+    buildBoard();
+    // Cursor começa numa peça do jogador (a do primeiro lance, se der).
+    var firstUci = String(position.solution[0] || '');
+    cursorSq = squares[firstUci.slice(0, 2)] ? firstUci.slice(0, 2) : 'e4';
+    renderBoard();
+    renderMoveList();
+    setExplanation('');
+    session.lastTickAt = nowMs();
 
-    startDailyClockIfNeeded(); // 1º clique dispara o relógio do diário
-    accumulateClock(performance.now()); // fecha o tempo de decisão até aqui
-
-    var piece = pieceAt(position, sq);
-
-    // Tutorial, isca defendida: clicar nela ensina e NÃO encerra a posição.
-    if (piece && session.mode === 'demo' && position.bait === sq) {
-      playSound('click');
-      if (squares[sq]) squares[sq].classList.add('bait');
-      setMessage(position.baitMessage ||
-        'Essa tem defensor — ache a peça fraca de verdade.');
-      return;
-    }
-    if (!piece) {
-      // Casa vazia não conta como erro: só avisa.
-      setMessage('Casa vazia não conta — clique numa peça.');
-      return;
-    }
-
-    playSound('click');
-    var weak = weakSquare(position);
-    var correct = sq === weak;
-    var weakPiece = pieceAt(position, weak);
-
-    if (session.mode !== 'demo') {
-      // "Tá pouco, sofre mais": errou 3 seguidas e continuou jogando.
-      if (session.pendingSuffer) {
-        session.pendingSuffer = false;
-        unlockAchievement('ta-pouco');
-      }
-      session.results[session.index] = correct;
-      session.answered += 1;
-      applyRating(position, correct);
-    }
-
-    if (correct) {
-      session.score += 1;
-      session.streak += 1;
-      session.errorStreak = 0;
-      if (squares[sq]) squares[sq].classList.add('correct');
-      playSound('correct');
-      setMessage('✓ Acertou! A peça fraca era ' +
-        (weakPiece ? describePiece(weakPiece) : 'a peça') + ' em ' + weak +
-        '. Clique ou aperte Enter para a próxima.');
-      if (session.mode !== 'demo') {
-        unlockAchievement('bati-o-olho');
-        var weakType = weakPiece ? normalizeType(weakPiece.type) : null;
-        if (weakType === 'r') unlockAchievement('the-rook');
-        if (weakType === 'k') unlockAchievement('rei-pelado');
-      }
+    var colorName = current.playerColor === 'w' ? 'Brancas' : 'Pretas';
+    var progress = 'Posição ' + (session.index + 1) + ' de ' + session.positions.length;
+    if (session.mode === 'tutorial') {
+      setCaption('Tutorial jogável — faça o lance (não vale rating).');
+      setMessage(position.lesson || 'Sua vez: faça o lance tático.');
+    } else if (session.mode === 'daily') {
+      setCaption(progress + ' do diário — ' + colorName.toLowerCase() +
+        ' jogam: faça o lance tático.');
+      setMessage(colorName + ' jogam. Bata o olho na fraqueza e faça o lance' +
+        (session.clockStarted ? '.' : ' — o cronômetro começa no seu primeiro gesto, sem limite de tempo.'));
     } else {
-      session.streak = 0;
-      session.errorStreak += 1;
-      if (session.errorStreak >= 3 && session.mode !== 'demo') {
-        session.pendingSuffer = true;
-      }
-      if (squares[sq]) squares[sq].classList.add('wrong');
-      if (weak && squares[weak]) squares[weak].classList.add('weak-reveal');
-      playSound('wrong');
-      setMessage('✕ Errou. A peça fraca era ' +
-        (weakPiece ? describePiece(weakPiece) : 'a peça') + ' em ' + weak +
-        '. Clique ou aperte Enter para a próxima.');
+      setCaption('Ciclo ' + session.cycleNumber + ' — ' + progress.toLowerCase() +
+        ': ' + colorName.toLowerCase() + ' jogam.');
+      setMessage(colorName + ' jogam. Faça o lance tático.');
     }
-
-    var explanation = '';
-    if (position.theme) explanation += 'Tema: ' + position.theme + '. ';
-    if (position.explanation) explanation += position.explanation;
-    setExplanation(explanation.trim());
+    // Posição quebrada no banco não pode travar o jogo: fecha como
+    // revelada, com o id na tela p/ reportar pelo link de feedback.
+    if (!findLegalMove(state, position.solution[0])) {
+      current.done = true;
+      current.revealed = true;
+      setMessage('⚠ Essa posição (' + position.id + ') veio quebrada no ' +
+        'banco e foi pulada. Se puder, avise pelo link de feedback.');
+      recordResult(false, false, true);
+    }
     updateHud();
-    persist();
-
-    // Fica aguardando o próximo gesto do jogador, sem timer: locked
-    // pausa os relógios de decisão (accumulateClock não conta), então
-    // ler a explicação nunca custa tempo, no diário nem no ciclo.
-    session.locked = true;
-    session.lastTickAt = performance.now();
+    updateActionButtons();
+    updateFeedbackLink();
   }
 
-  function finishSession(timedOut) {
-    if (!session || session.finished || session.mode === 'demo') return;
-    session.finished = true;
-    session.locked = true;
-    clearTimers();
-    if (session.pendingSuffer) {
-      // Continuou até o fim mesmo após 3 erros seguidos.
+  function advance() {
+    if (promotionPending) return;
+    if (!session || session.finished || !current || !current.done) return;
+    // "Tá pouco, sofre mais": falhou 3 seguidas e continuou jogando.
+    if (session.pendingSuffer && session.mode !== 'tutorial') {
       session.pendingSuffer = false;
       unlockAchievement('ta-pouco');
     }
-    if (session.mode === 'daily') finishDaily(timedOut);
+    session.index += 1;
+    if (session.mode === 'tutorial') {
+      if (session.index >= session.positions.length) session.index = 0;
+      presentPosition();
+      setCursor(cursorSq, true);
+      return;
+    }
+    if (session.index >= session.positions.length) {
+      finishSession();
+    } else {
+      presentPosition();
+      setCursor(cursorSq, true);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Fazer o lance: validação contra a solução                           */
+  /* ------------------------------------------------------------------ */
+
+  function expectedUci() {
+    if (!current) return null;
+    var uci = current.position.solution[current.ply];
+    return uci ? String(uci).toLowerCase() : null;
+  }
+
+  // O lance feito é o próximo lance do jogador na solução? (Promoção
+  // sem letra no UCI da solução aceita qualquer peça escolhida.)
+  function matchesExpected(move) {
+    var expected = expectedUci();
+    if (!expected) return false;
+    if (move.from !== expected.slice(0, 2) || move.to !== expected.slice(2, 4)) {
+      return false;
+    }
+    return expected.length < 5 || move.promotion === expected.charAt(4);
+  }
+
+  // Tentativa de lance do jogador. promotionChoice: 'q'|'r'|'b'|'n'|null.
+  function attemptMove(from, to, promotionChoice) {
+    if (!session || session.finished || !current || current.done || current.locked) {
+      return;
+    }
+    // Diálogo de promoção aberto trava seleção/lance; a escolha dele
+    // chega aqui já com promotionPending limpo (closePromotion).
+    if (promotionPending && !promotionChoice) return;
+    startClockIfNeeded();
+    var state = current.state;
+    var piece = state.board[from];
+    if (!piece || piece.color !== current.playerColor) return;
+
+    var candidates = legalMoves(state, current.playerColor).filter(function (m) {
+      return m.from === from && m.to === to;
+    });
+    if (!candidates.length) {
+      illegalFeedback(from, to);
+      return;
+    }
+    var move = candidates[0];
+    if (candidates.length > 1) {
+      // Promoção: precisa escolher a peça (diálogo; padrão dama).
+      if (!promotionChoice) {
+        openPromotion(from, to);
+        return;
+      }
+      move = candidates.filter(function (m) {
+        return m.promotion === promotionChoice;
+      })[0] || candidates.filter(function (m) {
+        return m.promotion === 'q';
+      })[0] || candidates[0];
+    }
+
+    // Lance legal (certo ou errado): marca vista/queima a estreia.
+    markSeenOnFirstLegalMove();
+    if (matchesExpected(move)) {
+      playPlayerMove(move);
+    } else {
+      wrongMove(move);
+    }
+  }
+
+  // Lance ilegal: só feedback, sem punição nem marca de falha.
+  function illegalFeedback(from, to) {
+    playSound('wrong');
+    var state = current.state;
+    var piece = state.board[from];
+    var target = state.board[to];
+    var reason;
+    if (target && target.color === current.playerColor) {
+      reason = 'a casa ' + to + ' já tem uma peça sua (' +
+        describePieceWithArticle(target) + ')';
+    } else if (inCheck(state, current.playerColor)) {
+      reason = 'seu rei está em xeque: o lance tem que resolver o xeque';
+    } else {
+      // Era pseudo-legal mas deixaria o rei em xeque? (pino!)
+      var pseudo = pseudoMoves(state, current.playerColor).some(function (m) {
+        return m.from === from && m.to === to;
+      });
+      reason = pseudo
+        ? 'essa peça está cravada: sair daí deixa seu rei em xeque'
+        : (piece ? pieceWithArticle(piece.type) + ' não se move assim' : 'lance impossível');
+    }
+    setMessage('🚫 Lance ilegal: ' + reason + '. Sem punição — tente outro lance.');
+    current.flash = { sq: to, cls: 'wrong' };
+    renderBoard();
+    later(function () {
+      if (current && current.flash && current.flash.sq === to) {
+        current.flash = null;
+        renderBoard();
+      }
+    }, 900);
+  }
+
+  // Lance legal, mas não é o da tática: marca a falha, explica o porquê
+  // sem entregar a solução, e deixa tentar de novo da mesma posição.
+  function wrongMove(move) {
+    current.failed = true;
+    current.wrongCount += 1;
+    current.selected = null;
+    playSound('wrong');
+    // Primeiro erro liquida o rating da estreia NA HORA (não espera
+    // concluir; abandonar depois não escapa). Não liquida duas vezes.
+    var wasSettled = current.ratingSettled;
+    var delta = settleRating(current.position, false);
+    var expected = findLegalMove(current.state, expectedUci());
+    setMessage(wrongMoveReason(move, expected) +
+      ' A posição ficou marcada como falhada — tente de novo' +
+      (current.wrongCount >= 2 ? ', ou peça uma dica.' : '.') +
+      (!wasSettled && current.isDebut ? ratingNote(delta) : ''));
+    current.flash = { sq: move.to, cls: 'wrong' };
+    renderBoard();
+    later(function () {
+      if (current && current.flash && current.flash.sq === move.to) {
+        current.flash = null;
+        renderBoard();
+      }
+    }, 1200);
+    updateActionButtons();
+  }
+
+  // Por que esse lance não resolve? Heurísticas sobre o lance feito x o
+  // lance da solução + tema da posição, sem dizer qual é o lance certo.
+  function wrongMoveReason(move, expected) {
+    var state = current.state;
+    var theme = String(current.position.theme || '');
+    var themeLower = theme.toLowerCase();
+    var afterMine = applyMove(state, move);
+    var givesCheck = inCheck(afterMine, afterMine.turn);
+    var mates = isMateAfter(state, move);
+
+    if (expected && isMateAfter(state, expected) && !mates) {
+      return givesCheck
+        ? '✕ É xeque, mas não é mate: o rei ainda tem fuga. Procure o lance que fecha todas as saídas.'
+        : '✕ Não é mate — e tinha mate na posição. O rei escapa desse jeito; procure o lance que fecha todas as fugas.';
+    }
+    if (expected && expected.capture &&
+        (!move.capture || PIECE_VALUE[move.capture] < PIECE_VALUE[expected.capture])) {
+      return '✕ Assim a peça fraca escapa: esse lance não ganha a peça que estava pendurada.';
+    }
+    if (move.capture && PIECE_VALUE[move.piece] > PIECE_VALUE[move.capture] &&
+        isAttacked(afterMine.board, move.to, opp(move.color))) {
+      return '✕ Essa captura perde material: a peça está defendida e a sua vale mais. Isca defendida não é fraqueza.';
+    }
+    if (expected && inCheck(applyMove(state, expected), opp(move.color)) && !givesCheck) {
+      return '✕ Sem xeque ele respira, se defende e a tática morre. A fraqueza pedia pressão imediata.';
+    }
+    if (PIECE_VALUE[move.piece] >= 3 &&
+        isAttacked(afterMine.board, move.to, opp(move.color)) &&
+        !isAttacked(afterMine.board, move.to, move.color)) {
+      return '✕ Esse lance deixa sua peça pendurada: ela cai de graça na resposta.';
+    }
+    if (themeLower.indexOf('garfo') !== -1) {
+      return '✕ Não cria o garfo: ele foge com a peça e a fraqueza continua lá.';
+    }
+    if (themeLower.indexOf('cravad') !== -1 || themeLower.indexOf('pin') !== -1) {
+      return '✕ Não explora a cravada: a peça cravada continua segurando a posição.';
+    }
+    if (themeLower.indexOf('espeto') !== -1 || themeLower.indexOf('skewer') !== -1) {
+      return '✕ Não é o espeto: atrás da peça atacada tinha coisa maior escondida.';
+    }
+    if (themeLower.indexOf('mate') !== -1) {
+      return '✕ Não é mate: o rei ainda escapa. Feche as fugas primeiro.';
+    }
+    return '✕ Não é esse: a fraqueza continua lá e ele escapa' +
+      (theme ? ' (tema: ' + theme + ')' : '') + '.';
+  }
+
+  // Lance certo: aplica, registra, e ou fecha a tática ou agenda a
+  // resposta do adversário (~450ms depois, com animação).
+  function playPlayerMove(move) {
+    var notation = moveNotation(current.state, move);
+    current.state = applyMove(current.state, move);
+    current.history.push(notation);
+    current.ply += 1;
+    current.selected = null;
+    current.lastMove = move;
+    current.flash = { sq: move.to, cls: 'correct' };
+    renderBoardAnimated(move);
+    renderMoveList();
+    playSound('correct');
+
+    if (current.ply >= current.position.solution.length) {
+      resolvePosition();
+      return;
+    }
+    setMessage('✓ Isso! ' + notation + '. Ele responde…');
+    current.locked = true;
+    updateActionButtons();
+    later(function () {
+      if (!current || current.done) return;
+      var reply = findLegalMove(current.state, expectedUci());
+      current.locked = false;
+      if (!reply) {
+        // Solução quebrada no meio: fecha com o que já foi jogado.
+        resolvePosition();
+        return;
+      }
+      var replyNotation = moveNotation(current.state, reply);
+      current.state = applyMove(current.state, reply);
+      current.history.push(replyNotation);
+      current.ply += 1;
+      current.lastMove = reply;
+      current.flash = null;
+      renderBoardAnimated(reply);
+      renderMoveList();
+      playSound('click');
+      if (current.ply >= current.position.solution.length) {
+        resolvePosition();
+        return;
+      }
+      setMessage('Ele respondeu ' + replyNotation +
+        '. Sua vez de novo: ache a continuação da tática.');
+      updateActionButtons();
+      setCursor(cursorSq, false);
+    }, OPPONENT_DELAY_MS);
+  }
+
+  function solutionNotationLine() {
+    // Reconstrói a solução inteira em notação, do início da posição.
+    var state = stateFromPosition(current.position);
+    var parts = [];
+    var solution = current.position.solution;
+    for (var i = 0; i < solution.length; i++) {
+      var move = findLegalMove(state, solution[i]);
+      if (!move) break;
+      if (i % 2 === 0) parts.push((i / 2 + 1) + '.');
+      parts.push(moveNotation(state, move));
+      state = applyMove(state, move);
+    }
+    return parts.join(' ');
+  }
+
+  function explanationText() {
+    var position = current.position;
+    var text = '';
+    if (position.theme) text += 'Tema: ' + position.theme + '. ';
+    if (position.explanation) text += position.explanation + ' ';
+    text += 'Solução: ' + solutionNotationLine() + '.';
+    return text.trim();
+  }
+
+  // Registra o resultado da posição na sessão (uma vez só).
+  function recordResult(clean, resolved, revealed) {
+    session.results[session.index] = {
+      clean: clean, resolved: resolved, revealed: revealed
+    };
+    if (clean) {
+      session.cleanCount += 1;
+      session.streak += 1;
+      session.errorStreak = 0;
+    } else {
+      session.streak = 0;
+      session.errorStreak += 1;
+      if (session.errorStreak >= 3) session.pendingSuffer = true;
+    }
+    if (resolved) session.resolvedCount += 1;
+    if (session.mode !== 'tutorial') {
+      if (clean) save.stats.clean += 1;
+      if (resolved) save.stats.resolved += 1;
+      if (revealed) save.stats.revealed += 1;
+    }
+  }
+
+  function checkSolveAchievements(clean, resolved) {
+    if (session.mode === 'tutorial') return;
+    if (clean) {
+      unlockAchievement('bati-o-olho');
+      var first = findLegalMove(
+        stateFromPosition(current.position), current.position.solution[0]);
+      if (first && first.piece === 'r') unlockAchievement('the-rook');
+      var theme = String(current.position.theme || '').toLowerCase();
+      if (theme.indexOf('mate') !== -1) unlockAchievement('rei-pelado');
+      if (session.streak >= 5) unlockAchievement('sequencia-5');
+    } else if (resolved && current.wrongCount > 0) {
+      unlockAchievement('volta-por-cima');
+    }
+  }
+
+  // Tática fechada pelo jogador.
+  function resolvePosition() {
+    var clean = !current.failed && !current.revealed && !current.hintCost;
+    current.done = true;
+    current.locked = false;
+    accumulateClock(nowMs());
+    current.ratingDelta = settleRating(current.position, clean);
+    recordResult(clean, true, false);
+    checkSolveAchievements(clean, true);
+    playSound(clean ? 'correct' : 'click');
+    setMessage((clean
+      ? '✓ Tática fechada, sem erro! '
+      : '✓ Tática fechada — mas não conta como limpa (erro, dica forte ' +
+        'ou revelar no caminho), então conta como falhada. ') +
+      ratingNote(current.ratingDelta).trim());
+    setExplanation(explanationText());
+    renderBoard();
+    updateHud();
+    updateActionButtons();
+    updateFeedbackLink();
+    persist();
+    focusNextButton();
+  }
+
+  // Dica: 1ª vez o texto da posição (grátis); 2ª vez seleciona a peça
+  // certa e CUSTA o "limpa" (marca falhada p/ rating de estreia e
+  // recorde, sem encerrar a posição). Avisa nas duas mensagens.
+  function useHint() {
+    if (!session || session.finished || !current || current.done ||
+        current.locked || promotionPending) return;
+    startClockIfNeeded();
+    current.hintLevel += 1;
+    playSound('click');
+    if (current.hintLevel === 1) {
+      var hint = current.position.hint ||
+        ('Olhe o tema: ' + (current.position.theme || 'ache a peça fraca') +
+         '. Quem está pendurado, preso ou sobrecarregado?');
+      setMessage('💡 Dica: ' + hint +
+        ' (A dica forte, se pedir de novo, custa o "limpa" da posição.)');
+    } else {
+      var expected = findLegalMove(current.state, expectedUci());
+      if (expected) {
+        var wasSettled = current.ratingSettled;
+        current.hintCost = true;
+        current.failed = true; // não-limpa p/ recorde e rating de estreia
+        var delta = settleRating(current.position, false);
+        current.selected = expected.from;
+        var piece = current.state.board[expected.from];
+        setMessage('💡 Dica forte: o lance é com ' +
+          (piece ? pieceWithArticle(piece.type) : 'a peça') + ' de ' +
+          expected.from + ' (já selecionei). Agora ache a casa de destino. ' +
+          '⚠ Essa dica custou o "limpa": a posição conta como falhada ' +
+          'para rating de estreia e recorde, mas você continua jogando.' +
+          (!wasSettled && current.isDebut ? ratingNote(delta) : ''));
+        renderBoard();
+        updateActionButtons();
+      }
+    }
+  }
+
+  // Revelar: anima a solução restante lance a lance e conta como falha.
+  function revealSolution() {
+    if (!session || session.finished || !current || current.done ||
+        current.locked || promotionPending) return;
+    startClockIfNeeded();
+    current.failed = true;
+    current.revealed = true;
+    current.locked = true;
+    current.selected = null;
+    playSound('wrong');
+    // Revelar liquida o rating da estreia na hora, sem esperar a
+    // animação terminar (e sem liquidar de novo no finishReveal).
+    var wasSettled = current.ratingSettled;
+    var delta = settleRating(current.position, false);
+    setMessage('👁 Solução revelada — essa conta como falhada. Olha a sequência:' +
+      (!wasSettled && current.isDebut ? ratingNote(delta) : ''));
+    updateActionButtons();
+    var step = function () {
+      if (!current) return;
+      if (current.ply >= current.position.solution.length) {
+        finishReveal();
+        return;
+      }
+      var move = findLegalMove(current.state, expectedUci());
+      if (!move) { finishReveal(); return; }
+      current.history.push(moveNotation(current.state, move));
+      current.state = applyMove(current.state, move);
+      current.ply += 1;
+      current.lastMove = move;
+      current.flash = null;
+      renderBoardAnimated(move);
+      renderMoveList();
+      playSound('click');
+      later(step, REVEAL_STEP_MS);
+    };
+    later(step, 350);
+  }
+
+  function finishReveal() {
+    current.done = true;
+    current.locked = false;
+    accumulateClock(nowMs());
+    current.ratingDelta = settleRating(current.position, false);
+    recordResult(false, false, true);
+    setMessage('👁 Era essa a tática.' + ratingNote(current.ratingDelta));
+    setExplanation(explanationText());
+    renderBoard();
+    updateHud();
+    updateActionButtons();
+    updateFeedbackLink();
+    persist();
+    focusNextButton();
+  }
+
+  function focusNextButton() {
+    var next = $('btnNext');
+    if (next && !next.hidden) {
+      try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Fim de sessão: diário e ciclo                                       */
+  /* ------------------------------------------------------------------ */
+
+  function finishSession() {
+    if (!session || session.finished || session.mode === 'tutorial') return;
+    accumulateClock(nowMs());
+    session.finished = true;
+    clearTimers();
+    if (session.pendingSuffer) {
+      session.pendingSuffer = false;
+      unlockAchievement('ta-pouco');
+    }
+    if (session.mode === 'daily') finishDaily();
     else if (session.mode === 'cycle') finishCycle();
     playSound('finish');
     updateHud();
+    updateActionButtons();
     persist();
     var again = $('btnAgain');
     if (again) {
@@ -935,24 +1971,22 @@
     }
   }
 
-  // Linha sem depender de cor: ✓ acerto, ✕ erro, — sem resposta/timeout.
+  // Linha sem depender de cor: ✓ limpa · ◐ resolvida com erro · ✕ revelada.
   function marksLine(results, total) {
     var line = '';
     for (var i = 0; i < total; i++) {
-      line += results[i] === true ? '✓' : results[i] === false ? '✕' : '—';
+      var r = results[i];
+      line += !r ? '—' : r.clean ? '✓' : r.resolved ? '◐' : '✕';
     }
     return line;
   }
 
+  var MARKS_LEGEND = '✓ limpa · ◐ resolvida com erro · ✕ revelada';
+
   function achievementsNote() {
     if (!session.newAchievements.length) return '';
-    return '<p>🏆 Conquista nova: ' +
-      escapeHtml(session.newAchievements.join(' · ')) + '</p>';
+    return '\n🏆 Conquista nova: ' + session.newAchievements.join(' · ');
   }
-
-  /* ------------------------------------------------------------------ */
-  /* Modo Diário                                                         */
-  /* ------------------------------------------------------------------ */
 
   function startDaily(dateStr) {
     var positions = dailyPositions(dateStr);
@@ -964,23 +1998,18 @@
     startSession('daily', positions, { dateStr: dateStr, isReplay: isReplay });
     if (isReplay) {
       setMessage('Rejogando ' + formatDayMonth(dateStr) +
-        ' — vale treino, mas o rating e o resultado salvo não mudam. ' +
-        'O relógio começa no primeiro clique.');
+        ' — vale treino: o resultado salvo do dia não muda (o rating só ' +
+        'muda na estreia de cada posição). Faça o lance tático.');
     }
     updateFeedbackLink();
   }
 
-  function finishDaily(timedOut) {
+  function finishDaily() {
     var total = session.positions.length;
-    // Sem resposta continua null (— no resultado) e NÃO marca vista:
-    // timeout não queima a estreia das posições não respondidas.
-    var timeSec = timedOut ? DAILY_SECONDS
-      : Math.min(DAILY_SECONDS, Math.round(dailyElapsedSec() * 10) / 10);
-    var score = session.score;
+    var timeSec = Math.round(session.activeMs / 100) / 10;
     var isOfficial = !session.isReplay && session.dateStr === todayKey();
 
-    // "10/10 sem sofrer" só no diário oficial (não em replay/arquivo).
-    if (isOfficial && total === DAILY_COUNT && score === total) {
+    if (isOfficial && total === DAILY_COUNT && session.cleanCount === total) {
       unlockAchievement('dez-de-dez');
     }
     markDayPlayed();
@@ -989,46 +2018,47 @@
     if (!stored) {
       stored = {
         date: session.dateStr,
-        score: score,
+        clean: session.cleanCount,
+        resolved: session.resolvedCount,
         total: total,
         timeSec: timeSec,
-        squares: session.results.slice(),
+        marks: marksLine(session.results, total),
         ratingAfter: Math.round(save.rating),
         completedAt: new Date().toISOString()
       };
       save.dailyResults[session.dateStr] = stored;
     }
 
-    // Copiável: oficial mostra o resultado que vale; replay/arquivo
-    // mostra esta rodada marcada como (treino).
     lastResultMode = 'daily';
-    var shown = isOfficial
-      ? { squares: stored.squares, score: stored.score, total: stored.total, timeSec: stored.timeSec }
-      : { squares: session.results, score: score, total: total, timeSec: timeSec };
-    lastCopyText = 'Peão Fraco — ' + formatDayMonth(session.dateStr) +
+    var shown = isOfficial ? stored : {
+      clean: session.cleanCount, resolved: session.resolvedCount,
+      total: total, timeSec: timeSec, marks: marksLine(session.results, total)
+    };
+    lastCopyText = 'Peão Fraco — Diário ' + formatDayMonth(session.dateStr) +
       (isOfficial ? '' : ' (treino)') + '\n' +
-      marksLine(shown.squares, shown.total) + ' ' + shown.score + '/' + shown.total +
-      ' em ' + formatSecondsBR(shown.timeSec) + '\n' +
+      shown.marks + ' ' + shown.clean + '/' + shown.total + ' limpas · ' +
+      shown.resolved + ' resolvidas em ' + formatTime(shown.timeSec) + '\n' +
+      MARKS_LEGEND + '\n' +
       'rating local: ' + Math.round(save.rating);
 
-    var html = '<p><strong>' + (timedOut ? '⏰ Tempo esgotado! ' : '') +
-      'Diário de ' + formatDayMonth(session.dateStr) + ': ' +
-      score + '/' + total + ' em ' + formatSecondsBR(timeSec) + '.</strong></p>';
+    var text = 'Diário de ' + formatDayMonth(session.dateStr) + ': ' +
+      session.cleanCount + '/' + total + ' limpas, ' +
+      session.resolvedCount + ' resolvidas em ' + formatTime(timeSec) +
+      ' (sem limite de tempo — o cronômetro só registra).\n';
     if (session.isReplay) {
-      html += '<p>Esse dia já estava feito (' + stored.score + '/' + stored.total +
-        ' em ' + formatSecondsBR(stored.timeSec) +
-        ') — o resultado salvo e o rating não mudaram.</p>';
+      text += 'Esse dia já estava feito (' + stored.clean + '/' + stored.total +
+        ' limpas em ' + formatTime(stored.timeSec) +
+        ') — o resultado salvo não mudou.\n';
     }
-    html += '<pre>' + escapeHtml(lastCopyText) + '</pre>';
-    html += achievementsNote();
-    html += '<p>Quer mais? Comece um ciclo de ' + CYCLE_COUNT +
-      ' posições na aba Ciclo, ou volte amanhã para o diário novo. Sem pressa e sem truque.</p>';
-    showResult(html);
+    text += '\n' + lastCopyText + achievementsNote() +
+      '\n\nQuer mais? Comece um ciclo de ' + CYCLE_COUNT +
+      ' posições na aba Ciclo, ou volte amanhã para o diário novo.';
+    showResult(text);
 
     var again = $('btnAgain');
-    if (again) again.textContent = 'Rejogar este dia (sem mudar o rating)';
-    setMessage('Diário terminado: ' + score + '/' + total + ' em ' +
-      formatSecondsBR(timeSec) + '.');
+    if (again) again.textContent = 'Rejogar este dia (treino)';
+    setMessage('Diário terminado: ' + session.cleanCount + '/' + total +
+      ' limpas em ' + formatTime(timeSec) + '.');
     setCaption('Diário de ' + formatDayMonth(session.dateStr) + ' terminado.');
     renderDailyArchive(session.dateStr);
     updateDailyPanel();
@@ -1066,17 +2096,14 @@
     if (statusEl) {
       var done = save.dailyResults[key];
       statusEl.textContent = (done
-        ? '✓ Já feito: ' + done.score + '/' + done.total + ' em ' +
-          formatSecondsBR(done.timeSec) + '. Rejogar não muda o rating.'
-        : 'Ainda não feito: ' + DAILY_COUNT + ' posições em ' + DAILY_SECONDS +
-          's, o relógio começa no primeiro clique.') +
+        ? '✓ Já feito: ' + done.clean + '/' + done.total + ' limpas, ' +
+          done.resolved + ' resolvidas em ' + formatTime(done.timeSec) +
+          '. Rejogar é treino e não muda o resultado salvo.'
+        : 'Ainda não feito: ' + DAILY_COUNT + ' posições táticas, sem ' +
+          'limite de tempo — faça o lance certo em cada uma.') +
         ' Dias jogados (acumulados): ' + save.daysPlayed + '.';
     }
   }
-
-  /* ------------------------------------------------------------------ */
-  /* Modo Ciclo                                                          */
-  /* ------------------------------------------------------------------ */
 
   function startCycle() {
     var cycleNumber = save.cycleHistory.length + 1;
@@ -1091,15 +2118,18 @@
 
   function finishCycle() {
     var total = session.positions.length;
-    var score = session.score;
-    var timeSec = Math.round((session.activeMs / 1000) * 10) / 10;
-    var recordMin = total === CYCLE_COUNT ? CYCLE_RECORD_MIN : Math.ceil(total * 0.9);
-    var qualifies = score >= recordMin;
+    var timeSec = Math.round(session.activeMs / 100) / 10;
+    var recordMin = total === CYCLE_COUNT
+      ? CYCLE_RECORD_MIN : Math.ceil(total * 0.9);
+    // Recorde: tempo só vale com >= 27/30 LIMPAS — sem erro, sem
+    // revelar e sem dica nível 2 (cleanCount já exclui os três).
+    var qualifies = session.cleanCount >= recordMin;
     var firstCycle = save.cycleHistory.length ? save.cycleHistory[0] : null;
 
     var entry = {
       cycle: session.cycleNumber,
-      score: score,
+      clean: session.cleanCount,
+      resolved: session.resolvedCount,
       total: total,
       timeSec: timeSec,
       date: todayKey(),
@@ -1116,40 +2146,42 @@
     var isNewBest = false;
     if (qualifies && (!save.bestCycle || timeSec < save.bestCycle.timeSec)) {
       save.bestCycle = {
-        timeSec: timeSec, score: score, total: total,
-        cycle: entry.cycle, date: entry.date
+        timeSec: timeSec, clean: entry.clean, resolved: entry.resolved,
+        total: total, cycle: entry.cycle, date: entry.date
       };
       isNewBest = true;
     }
 
     lastResultMode = 'cycle';
     lastCopyText = 'Peão Fraco — Ciclo ' + entry.cycle + '\n' +
-      marksLine(session.results, total) + ' ' + score + '/' + total +
-      ' em ' + formatSecondsBR(timeSec) + '\n' +
+      marksLine(session.results, total) + '\n' +
+      entry.clean + '/' + total + ' limpas · ' + entry.resolved +
+      ' resolvidas em ' + formatTime(timeSec) + '\n' +
+      MARKS_LEGEND + '\n' +
       'rating local: ' + Math.round(save.rating);
 
-    var html = '<p><strong>Ciclo ' + entry.cycle + ' fechado: ' + score + '/' + total +
-      ' em ' + formatTime(timeSec) + ' de tempo ativo.</strong></p>';
+    var text = 'Ciclo ' + entry.cycle + ' fechado: ' + entry.clean + '/' +
+      total + ' limpas, ' + entry.resolved + ' resolvidas em ' +
+      formatTime(timeSec) + ' de tempo ativo.\n';
     if (isNewBest) {
-      html += '<p>🏆 Novo recorde válido (≥' + recordMin + '/' + total + ')! ' +
-        'A meta agora é baixar esse tempo no próximo ciclo.</p>';
+      text += '🏆 Novo recorde válido (≥' + recordMin + '/' + total +
+        ' limpas, sem erro nem revelar)! A meta agora é baixar esse tempo no próximo ciclo.\n';
     } else if (qualifies) {
-      html += '<p>Tempo válido para recorde (≥' + recordMin + '/' + total +
+      text += 'Tempo válido para recorde (≥' + recordMin + '/' + total +
         '), mas seu melhor continua ' + formatTime(save.bestCycle.timeSec) +
-        ' (ciclo ' + save.bestCycle.cycle + ').</p>';
+        ' (ciclo ' + save.bestCycle.cycle + ').\n';
     } else {
-      html += '<p>Para o tempo valer recorde precisa de pelo menos ' + recordMin +
-        '/' + total + ' acertos — faltou pouco, o próximo ciclo é o mesmo conjunto.</p>';
+      text += 'Para o tempo valer recorde precisa de pelo menos ' + recordMin +
+        '/' + total + ' limpas (sem erro, sem revelar e sem dica forte) — o próximo ciclo é o mesmo conjunto.\n';
     }
-    html += '<pre>' + escapeHtml(lastCopyText) + '</pre>';
-    html += achievementsNote();
-    html += '<p>Quer outro ciclo agora, ou prefere o diário de hoje? Você escolhe — nada aqui te prende.</p>';
-    showResult(html);
+    text += '\n' + lastCopyText + achievementsNote() +
+      '\n\nQuer outro ciclo agora, ou prefere o diário de hoje? Você escolhe.';
+    showResult(text);
 
     var again = $('btnAgain');
     if (again) again.textContent = 'Começar outro ciclo';
-    setMessage('Ciclo ' + entry.cycle + ' terminado: ' + score + '/' + total +
-      ' em ' + formatTime(timeSec) + '.');
+    setMessage('Ciclo ' + entry.cycle + ' terminado: ' + entry.resolved + '/' +
+      total + ' resolvidas em ' + formatTime(timeSec) + '.');
     setCaption('Ciclo ' + entry.cycle + ' terminado.');
     renderCyclePanel();
     updateFeedbackLink();
@@ -1159,16 +2191,18 @@
     var info = $('cycleInfo');
     if (info) {
       var best = save.bestCycle;
-      info.textContent = 'Conjunto curado de ' + CYCLE_COUNT +
-        ' posições (dificuldade 600–1800, todos os temas), embaralhado a ' +
-        'cada ciclo para você não decorar a ordem. Sem limite por posição: ' +
-        'errou, vê a explicação e segue. Recorde só conta com ≥' + CYCLE_RECORD_MIN +
-        '/' + CYCLE_COUNT + ' acertos. ' +
+      info.textContent = 'As mesmas ' + CYCLE_COUNT + ' posições táticas a ' +
+        'cada ciclo, em ordem embaralhada: faça o lance certo em cada uma ' +
+        '(errou, tenta de novo; revelar e dica forte custam o limpa). ' +
+        'O cronômetro mede o tempo ativo total e o recorde só vale com ≥' +
+        CYCLE_RECORD_MIN + '/' + CYCLE_COUNT + ' limpas (sem erro nem revelar). ' +
         (best
-          ? 'Melhor tempo válido: ' + formatTime(best.timeSec) + ' (ciclo ' + best.cycle +
-            ', ' + best.score + '/' + best.total + '). Meta: baixar esse tempo.'
+          ? 'Melhor tempo válido: ' + formatTime(best.timeSec) + ' (ciclo ' +
+            best.cycle + ', ' + best.clean + '/' + best.total +
+            ' limpas). Meta: baixar esse tempo.'
           : 'Nenhum recorde válido ainda. Meta: fechar um ciclo com ≥' +
-            CYCLE_RECORD_MIN + '/' + CYCLE_COUNT + ' e depois baixar o próprio tempo.') +
+            CYCLE_RECORD_MIN + '/' + CYCLE_COUNT + ' limpas e depois ' +
+            'baixar o próprio tempo.') +
         ' Ciclos completos: ' + save.cycleHistory.length + '.';
     }
     var list = $('cycleHistory');
@@ -1184,25 +2218,28 @@
         var isBest = save.bestCycle && entry.cycle === save.bestCycle.cycle &&
           entry.timeSec === save.bestCycle.timeSec;
         li.className = isBest ? 'cycle-entry record' : 'cycle-entry';
-        li.textContent = 'Ciclo ' + entry.cycle + ' — ' + entry.score + '/' + entry.total +
-          ' em ' + formatTime(entry.timeSec) + ' (' + formatDateBR(entry.date) + ') ' +
+        li.textContent = 'Ciclo ' + entry.cycle + ' — ' + entry.clean + '/' +
+          entry.total + ' limpas, ' + entry.resolved + ' resolvidas em ' +
+          formatTime(entry.timeSec) + ' (' + formatDateBR(entry.date) + ') ' +
           (isBest ? '★ recorde atual'
             : entry.qualifies ? '✓ tempo válido'
-            : '✕ não vale recorde (<' + CYCLE_RECORD_MIN + ')');
+            : '✕ não vale recorde (<' + CYCLE_RECORD_MIN + ' limpas)');
         list.appendChild(li);
       });
     }
     drawCycleChart();
   }
 
+  // Gráfico de tempos por ciclo, com acertos escritos sobre cada barra
+  // (símbolo + número: nunca só cor).
   function drawCycleChart() {
     var canvas = $('cycleChart');
     if (!canvas || typeof canvas.getContext !== 'function') return;
     var ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    var width = canvas.clientWidth || 640;
-    var height = canvas.clientHeight || 220;
+    var width = canvas.clientWidth || 520;
+    var height = canvas.clientHeight || 160;
     var dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
@@ -1231,7 +2268,6 @@
     history.forEach(function (e) { if (e.timeSec > maxTime) maxTime = e.timeSec; });
     maxTime = maxTime * 1.15 || 1;
 
-    // Eixos + rótulo do topo.
     ctx.strokeStyle = ink;
     ctx.beginPath();
     ctx.moveTo(padL, padT);
@@ -1256,17 +2292,16 @@
         ctx.strokeRect(x, y, barW, h);
       }
       ctx.fillStyle = ink;
-      // Símbolo sobre a barra: informação sem depender só da cor.
-      ctx.fillText(isBest ? '★' : entry.qualifies ? '✓' : '✕',
-        x + Math.max(0, barW / 2 - 4), Math.max(10, y - 4));
-      // Rótulo do ciclo embaixo (espaça se houver muitos).
+      // Símbolo + limpas/total sobre a barra (sem depender de cor).
+      var label = (isBest ? '★' : entry.qualifies ? '✓' : '✕') +
+        entry.clean + '/' + entry.total;
+      ctx.fillText(label, Math.max(padL, x + barW / 2 - 14), Math.max(10, y - 4));
       if (history.length <= 20 || i % Math.ceil(history.length / 20) === 0) {
         ctx.fillText(String(entry.cycle), x, padT + plotH + 16);
       }
     });
-    ctx.fillText('tempo por ciclo — ★ recorde · ✓ vale · ✕ não vale', padL, 12);
+    ctx.fillText('tempo por ciclo — ★ recorde · ✓ vale · ✕ não vale (nº = limpas)', padL, 12);
     if (save.bestCycle) {
-      // Linha do recorde com o valor em texto.
       var bestY = padT + plotH - (save.bestCycle.timeSec / maxTime) * plotH;
       ctx.strokeStyle = ink;
       if (typeof ctx.setLineDash === 'function') ctx.setLineDash([5, 4]);
@@ -1283,20 +2318,14 @@
     var last = history[history.length - 1];
     canvas.setAttribute('aria-label',
       'Gráfico de tempos de ' + history.length + ' ciclo(s). Último: ciclo ' +
-      last.cycle + ', ' + last.score + '/' + last.total + ' em ' +
-      formatTime(last.timeSec) + '.' +
+      last.cycle + ', ' + last.clean + '/' + last.total +
+      ' limpas em ' + formatTime(last.timeSec) + '.' +
       (save.bestCycle ? ' Recorde: ' + formatTime(save.bestCycle.timeSec) +
         ' no ciclo ' + save.bestCycle.cycle + '.' : ''));
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Exemplo jogável (antes de iniciar um modo)                          */
-  /* ------------------------------------------------------------------ */
-
-  function startDemo() {
-    // Tutorial jogável com as 3 posições dedicadas (tut-1..3) em loop:
-    // não vaza o banco, não conta rating nem marca posição como vista.
-    startSession('demo', TUTORIAL_POSITIONS.slice(), {});
+  function startTutorial() {
+    startSession('tutorial', TUTORIAL_POSITIONS.slice(), {});
   }
 
   /* ------------------------------------------------------------------ */
@@ -1411,6 +2440,31 @@
     return !!tutorial && !tutorial.hidden;
   }
 
+  // O alvo está dentro do cartão do tutorial (ou é o botão de ajuda,
+  // que abre o cartão — o clique dele não pode fechar na mesma hora)?
+  function insideTutorialCard(target) {
+    var node = target;
+    while (node) {
+      if (node.id === 'btnHelp') return true;
+      if (node.classList && node.classList.contains &&
+          node.classList.contains('tutorial-card')) return true;
+      node = node.parentNode;
+    }
+    return false;
+  }
+
+  // Pular: fecha, marca visto e, se estava no tutorial jogável
+  // automático, cai direto no Diário do dia.
+  function skipTutorial() {
+    var wasTutorial = !!session && session.mode === 'tutorial';
+    hideTutorial(true);
+    if (wasTutorial && dailyPositions(todayKey()).length) {
+      selectTab('daily');
+      startDaily(todayKey());
+      setCursor(cursorSq, true);
+    }
+  }
+
   function applyContrast() {
     document.body.classList.toggle('high-contrast', save.settings.highContrast);
     var btn = $('btnContrast');
@@ -1419,34 +2473,35 @@
       btn.textContent = save.settings.highContrast
         ? 'Contraste alto: ligado' : 'Contraste alto: desligado';
     }
-    // Redesenha na hora, inclusive durante a pausa, preservando ✓/✕.
-    // Nunca toca no #btnYouAreThis (botão e rótulo separados).
-    redrawPieces(currentPosition());
+    renderBoard();
     drawCycleChart();
   }
 
-  // EU SOU ESSE: só aria-pressed/classe — o texto do botão é do HTML e
-  // nunca é sobrescrito aqui.
+  // EU SOU ESSE: marca as peças do jogador com selo VOCÊ + moldura.
+  // Só aria-pressed/classe no botão — o texto dele é do HTML.
   function applyYouAreThis() {
     var btn = $('btnYouAreThis');
     if (btn) {
       btn.setAttribute('aria-pressed', save.settings.youAreThis ? 'true' : 'false');
       btn.classList.toggle('active', save.settings.youAreThis);
     }
-    redrawPieces(currentPosition());
+    renderBoard();
   }
 
+  // Feedback por issue pré-preenchida, com o id da posição atual.
   function updateFeedbackLink() {
     var link = $('feedbackLink');
     if (!link) return;
-    var mode = session ? session.mode : 'demo';
+    var mode = session ? session.mode : 'tutorial';
     var modeLabel = mode === 'daily' ? 'diário' : mode === 'cycle' ? 'ciclo' : 'tutorial';
-    var title = '[Feedback] Peão Fraco';
     var position = currentPosition();
+    var title = '[Feedback] Peão Fraco' +
+      (position && position.id ? ' — posição ' + position.id : '');
     var body = 'O que aconteceu:\n\n' +
       'O que eu esperava:\n\n' +
       '---\nModo: ' + modeLabel +
       (position && position.id ? '\nPosição: ' + position.id : '') +
+      (position && position.theme ? '\nTema: ' + position.theme : '') +
       '\nRating local: ' + Math.round(save.rating);
     link.href = 'https://github.com/vyg7ujk/peao-fraco/issues/new?title=' +
       encodeURIComponent(title) + '&body=' + encodeURIComponent(body);
@@ -1455,29 +2510,312 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Entrada: mouse + teclado                                            */
+  /* Diálogo de promoção (padrão: dama)                                  */
   /* ------------------------------------------------------------------ */
 
-  function onSquareClick(event) {
-    var sq = event.currentTarget.getAttribute('data-sq');
-    if (!sq) return;
-    setCursor(sq, false);
-    answer(sq);
+  function openPromotion(from, to) {
+    var dialog = $('promotionDialog');
+    if (!dialog) {
+      attemptMove(from, to, 'q'); // sem diálogo no HTML: promove a dama
+      return;
+    }
+    promotionPending = { from: from, to: to };
+    // Desenha as peças na cor do jogador (SVG + nome, nunca só símbolo).
+    var choices = dialog.querySelectorAll
+      ? dialog.querySelectorAll('.promotion-choice') : [];
+    Array.prototype.forEach.call(choices, function (btn) {
+      var type = normalizeType(btn.getAttribute('data-piece'));
+      btn.innerHTML = '<span class="piece" aria-hidden="true">' +
+        pieceSvg(type, current.playerColor) + '</span> ' +
+        PIECE_NAME[type].charAt(0).toUpperCase() + PIECE_NAME[type].slice(1);
+      btn.setAttribute('aria-label',
+        'Promover para ' + pieceWithArticle(type));
+    });
+    dialog.hidden = false;
+    dialog.classList.add('open');
+    updateActionButtons(); // trava Dica/Revelar/Próxima enquanto aberto
+    setMessage('Promover o peão a…? Escolha com clique ou Tab + Enter ' +
+      '(Esc = dama).');
+    var first = choices[0];
+    if (first) {
+      try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); }
+    }
   }
 
-  function moveCursor(df, dr) {
-    var f = FILES.indexOf(cursorSq.charAt(0));
+  // Fecha o diálogo; choice null = cancelado sem lance (troca de sessão).
+  // Ao fechar com escolha (inclusive Esc = dama), o foco volta ao
+  // tabuleiro, na casa de destino da promoção.
+  function closePromotion(choice) {
+    var dialog = $('promotionDialog');
+    if (dialog) {
+      dialog.hidden = true;
+      dialog.classList.remove('open');
+    }
+    var pending = promotionPending;
+    promotionPending = null;
+    updateActionButtons();
+    if (pending && choice) {
+      attemptMove(pending.from, pending.to, choice);
+      updateActionButtons();
+      setCursor(pending.to, true); // foco de volta ao tabuleiro
+    }
+  }
+
+  function promotionOpen() {
+    var dialog = $('promotionDialog');
+    return !!dialog && !dialog.hidden && !!promotionPending;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Entrada: selecionar, clicar no destino, arrastar, teclado           */
+  /* ------------------------------------------------------------------ */
+
+  function canPlay() {
+    return !!session && !session.finished && !!current &&
+      !current.done && !current.locked && !promotionPending;
+  }
+
+  function selectSquare(sq) {
+    current.selected = sq;
+    playSound('click');
+    var piece = current.state.board[sq];
+    setMessage((piece && PIECE_FEMININE[piece.type]
+        ? 'Selecionada: ' : 'Selecionado: ') +
+      describePieceWithArticle(piece) + ' em ' + sq +
+      '. Agora clique na casa de destino (os destinos legais estão marcados).');
+    renderBoard();
+  }
+
+  function clearSelection(message) {
+    if (!current) return;
+    current.selected = null;
+    renderBoard();
+    if (message) setMessage(message);
+  }
+
+  // Gesto "ativar casa" (clique, toque ou Enter): seleciona peça própria,
+  // troca de seleção, ou faz o lance para a casa de destino.
+  function activateSquare(sq) {
+    if (!current) return;
+    setCursor(sq, false);
+    if (current.done) return; // avanço é pelo botão Próxima (ou Enter nele)
+    if (!canPlay()) return;
+    startClockIfNeeded();
+    var piece = current.state.board[sq];
+    if (piece && piece.color === current.playerColor) {
+      if (current.selected === sq) {
+        clearSelection('Seleção cancelada. Selecione uma peça sua para fazer o lance.');
+      } else {
+        selectSquare(sq);
+      }
+      return;
+    }
+    if (current.selected) {
+      var from = current.selected;
+      attemptMove(from, sq, null);
+      // Lance ilegal mantém a seleção (dá p/ corrigir o destino);
+      // lance feito ou errado limpa dentro do próprio fluxo.
+      if (current && !current.done && current.selected === from &&
+          !promotionPending) {
+        renderBoard();
+      }
+      return;
+    }
+    if (piece) {
+      setMessage('Essa peça é do adversário. Selecione uma peça sua ' +
+        '(' + (current.playerColor === 'w' ? 'brancas' : 'pretas') + ') para fazer o lance.');
+      playSound('wrong');
+    } else {
+      setMessage('Casa vazia. Primeiro selecione uma peça sua.');
+    }
+  }
+
+  function squareFromPoint(clientX, clientY) {
+    var board = $('board');
+    if (!board || !board.getBoundingClientRect) return null;
+    var rect = board.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    var col = Math.floor((clientX - rect.left) / rect.width * 8);
+    var row = Math.floor((clientY - rect.top) / rect.height * 8);
+    if (col < 0 || col > 7 || row < 0 || row > 7) return null;
+    var file = orientation === 'w' ? col : 7 - col;
+    var rank = orientation === 'w' ? 8 - row : row + 1;
+    return FILES.charAt(file) + rank;
+  }
+
+  function onPointerDown(event) {
+    var sq = event.currentTarget.getAttribute('data-sq');
+    if (!sq || (event.button !== undefined && event.button !== 0)) return;
+    setCursor(sq, false);
+    if (!canPlay()) return;
+    startClockIfNeeded();
+    var piece = current.state.board[sq];
+    if (piece && piece.color === current.playerColor) {
+      // Começa um possível arrastar (e já seleciona a peça).
+      if (current.selected !== sq) selectSquare(sq);
+      drag = {
+        from: sq, pointerId: event.pointerId,
+        startX: event.clientX, startY: event.clientY, active: false
+      };
+      try { event.currentTarget.setPointerCapture(event.pointerId); }
+      catch (e) { /* captura é opcional */ }
+    } else if (current.selected) {
+      // Clique direto na casa de destino.
+      suppressClickUntil = nowMs() + 400;
+      activateSquare(sq);
+    } else {
+      suppressClickUntil = nowMs() + 400;
+      activateSquare(sq);
+    }
+  }
+
+  // Contrato do CSS: .dragging vai na .piece (position:fixed, o CSS
+  // centraliza com translate(-50%,-50%)); o JS posiciona SÓ com
+  // left/top = clientX/clientY em px, sem transform inline (senão
+  // sobrescreve a centragem). .drag-source vai na casa de origem.
+  function clearDragVisuals(from) {
+    var cell = squares[from];
+    if (cell) {
+      cell.classList.remove('drag-source');
+      cell.classList.remove('dragging'); // legado: nunca na casa
+      var pieceEl = cell.querySelector ? cell.querySelector('.piece') : null;
+      if (pieceEl) {
+        pieceEl.classList.remove('dragging');
+        pieceEl.style.left = '';
+        pieceEl.style.top = '';
+        pieceEl.style.transform = '';
+        pieceEl.style.zIndex = '';
+        pieceEl.style.pointerEvents = '';
+        if (pieceEl.style.removeProperty) {
+          pieceEl.style.removeProperty('--drag-size');
+        }
+      }
+    }
+    // Se a peça arrastada foi substituída por um render no meio do
+    // gesto, limpa também a referência guardada.
+    if (drag && drag.pieceEl) {
+      drag.pieceEl.classList.remove('dragging');
+      drag.pieceEl.style.left = '';
+      drag.pieceEl.style.top = '';
+      drag.pieceEl.style.transform = '';
+      drag.pieceEl.style.zIndex = '';
+      drag.pieceEl.style.pointerEvents = '';
+      if (drag.pieceEl.style.removeProperty) {
+        drag.pieceEl.style.removeProperty('--drag-size');
+      }
+    }
+  }
+
+  function onPointerMove(event) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    var dx = event.clientX - drag.startX;
+    var dy = event.clientY - drag.startY;
+    if (!drag.active && Math.sqrt(dx * dx + dy * dy) < 6) return;
+    drag.active = true;
+    var cell = squares[drag.from];
+    if (!cell) return;
+    cell.classList.add('drag-source');
+    var pieceEl = cell.querySelector ? cell.querySelector('.piece') : null;
+    if (pieceEl) {
+      drag.pieceEl = pieceEl;
+      pieceEl.classList.add('dragging');
+      // Tamanho da casa atual (o CSS usa --drag-size, padrão 88px).
+      try {
+        var rect = cell.getBoundingClientRect
+          ? cell.getBoundingClientRect() : null;
+        if (rect && rect.width && pieceEl.style.setProperty) {
+          pieceEl.style.setProperty(
+            '--drag-size', Math.round(rect.width * 0.86) + 'px');
+        }
+      } catch (e) { /* tamanho padrão do CSS serve */ }
+      pieceEl.style.left = event.clientX + 'px';
+      pieceEl.style.top = event.clientY + 'px';
+      pieceEl.style.transform = ''; // centragem é do CSS, não inline
+      pieceEl.style.pointerEvents = 'none';
+    }
+    var hover = squareFromPoint(event.clientX, event.clientY);
+    if (hover) setCursor(hover, false);
+  }
+
+  function endDrag(event, cancelled) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    var wasActive = drag.active;
+    var from = drag.from;
+    clearDragVisuals(from); // limpa .dragging/.drag-source/left/top
+    drag = null;
+    suppressClickUntil = nowMs() + 400; // o clique nativo que vem depois
+    if (cancelled) {
+      renderBoard();
+      return;
+    }
+    if (wasActive) {
+      var target = squareFromPoint(event.clientX, event.clientY);
+      renderBoard(); // redesenha sem resíduo do arrastar
+      if (target && target !== from) {
+        setCursor(target, false);
+        attemptMove(from, target, null);
+        if (current && !current.done && current.selected === from &&
+            !promotionPending) {
+          renderBoard();
+        }
+      }
+      // Soltou na mesma casa/fora do tabuleiro: peça continua
+      // selecionada p/ clicar depois; nenhum lance é feito.
+    }
+    // Sem arrastar foi só o clique de seleção (já tratado no pointerdown).
+  }
+
+  function onPointerUp(event) { endDrag(event, false); }
+  function onPointerCancel(event) { endDrag(event, true); }
+
+  // Clique nativo: normalmente já tratado pelos pointer events; só age
+  // quando vem sem pointer (ex.: tecnologia assistiva disparando click).
+  function onSquareClick(event) {
+    if (nowMs() < suppressClickUntil) return;
+    var sq = event.currentTarget.getAttribute('data-sq');
+    if (sq) activateSquare(sq);
+  }
+
+  // Setas movem o cursor na tela (respeitando a orientação do tabuleiro).
+  function moveCursorVisual(dCol, dRow) {
+    var f = sqX(cursorSq);
     var r = Number(cursorSq.charAt(1));
-    f = Math.max(0, Math.min(7, f + df));
-    r = Math.max(1, Math.min(8, r + dr));
-    setCursor(FILES.charAt(f) + r, true);
+    var col = orientation === 'w' ? f : 7 - f;
+    var row = orientation === 'w' ? 8 - r : r - 1;
+    col = Math.max(0, Math.min(7, col + dCol));
+    row = Math.max(0, Math.min(7, row + dRow));
+    var file = orientation === 'w' ? col : 7 - col;
+    var rank = orientation === 'w' ? 8 - row : row + 1;
+    setCursor(FILES.charAt(file) + rank, true);
   }
 
   function onKeyDown(event) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
-    // Cartão do tutorial é dispensável e não bloqueia o jogo:
-    // só o Escape fecha; o resto segue para o tabuleiro/controles.
+    // Diálogo de promoção: Esc = dama (documentado na mensagem);
+    // Tab/Shift+Tab circula só entre as 4 escolhas (foco preso).
+    if (promotionOpen()) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closePromotion('q');
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        var dialog = $('promotionDialog');
+        var choices = dialog && dialog.querySelectorAll
+          ? Array.prototype.slice.call(
+              dialog.querySelectorAll('.promotion-choice'))
+          : [];
+        if (choices.length) {
+          var idx = choices.indexOf(document.activeElement);
+          var nextIdx = event.shiftKey
+            ? (idx <= 0 ? choices.length - 1 : idx - 1)
+            : (idx === -1 || idx >= choices.length - 1 ? 0 : idx + 1);
+          try { choices[nextIdx].focus({ preventScroll: true }); }
+          catch (e) { choices[nextIdx].focus(); }
+        }
+      }
+      return; // resto do teclado não age atrás do diálogo
+    }
     if (tutorialOpen() && event.key === 'Escape') {
       event.preventDefault();
       hideTutorial(true);
@@ -1487,7 +2825,6 @@
     var target = event.target;
     var tag = target && target.tagName ? target.tagName.toLowerCase() : '';
     if (tag === 'select' || tag === 'input' || tag === 'textarea') return;
-
     var onSquare = !!(target && target.classList && target.classList.contains('square'));
     var onBoardOrBody = onSquare || target === document.body || target === $('board');
     if (!onBoardOrBody) return; // botões/abas mantêm o comportamento nativo
@@ -1496,20 +2833,26 @@
     var lower = key.length === 1 ? key.toLowerCase() : key;
     var handled = true;
 
-    if (key === 'ArrowUp' || lower === 'w') moveCursor(0, 1);
-    else if (key === 'ArrowDown' || lower === 's') moveCursor(0, -1);
-    else if (key === 'ArrowLeft' || lower === 'a') moveCursor(-1, 0);
-    else if (key === 'ArrowRight' || lower === 'd') moveCursor(1, 0);
+    if (key === 'ArrowUp' || lower === 'w') moveCursorVisual(0, -1);
+    else if (key === 'ArrowDown' || lower === 's') moveCursorVisual(0, 1);
+    else if (key === 'ArrowLeft' || lower === 'a') moveCursorVisual(-1, 0);
+    else if (key === 'ArrowRight' || lower === 'd') moveCursorVisual(1, 0);
     else if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
-      if (!event.repeat) answer(cursorSq);
+      if (!event.repeat) activateSquare(cursorSq);
+    } else if (key === 'Escape') {
+      if (current && current.selected) {
+        clearSelection('Seleção cancelada. Selecione uma peça sua para fazer o lance.');
+      } else {
+        handled = false;
+      }
     } else {
       handled = false;
     }
     if (handled) event.preventDefault();
   }
 
-  // Espaço numa casa: o clique nativo do botão dispara no keyup e pularia
-  // a explicação — preventDefault aqui mata esse segundo "clique".
+  // Espaço numa casa: o clique nativo do botão dispara no keyup e
+  // duplicaria o gesto — preventDefault aqui mata esse segundo "clique".
   function onKeyUp(event) {
     if (event.key !== ' ' && event.key !== 'Spacebar') return;
     var target = event.target;
@@ -1549,7 +2892,7 @@
     if (btnYouAreThis) btnYouAreThis.addEventListener('click', function () {
       save.settings.youAreThis = !save.settings.youAreThis;
       persist();
-      applyYouAreThis(); // remarcar já, preservando ✓/✕ da pausa
+      applyYouAreThis();
       playSound('click');
     });
 
@@ -1563,13 +2906,27 @@
     if (btnTutorialStart) btnTutorialStart.addEventListener('click', function () {
       playSound('click');
       hideTutorial(true);
-      startDemo(); // começa o tutorial jogável do tut-1
+      startTutorial(); // começa o tutorial jogável da lição 1
       setCursor(cursorSq, true);
+    });
+
+    var btnTutorialSkip = $('btnTutorialSkip');
+    if (btnTutorialSkip) btnTutorialSkip.addEventListener('click', function () {
+      playSound('click');
+      skipTutorial();
     });
 
     var tutorial = $('tutorial');
     if (tutorial) tutorial.addEventListener('click', function (event) {
       if (event.target === tutorial) hideTutorial(true);
+    });
+    // Clique fora do cartão fecha (e marca visto). O overlay é
+    // pointer-events:none no CSS, então o clique fora cai na página
+    // e precisa ser ouvido no document.
+    document.addEventListener('click', function (event) {
+      if (!tutorialOpen()) return;
+      if (insideTutorialCard(event.target)) return;
+      hideTutorial(true);
     });
 
     var tabDaily = $('tabDaily');
@@ -1612,6 +2969,33 @@
       setCursor(cursorSq, true);
     });
 
+    var btnHint = $('btnHint');
+    if (btnHint) btnHint.addEventListener('click', useHint);
+
+    var btnReveal = $('btnReveal');
+    if (btnReveal) btnReveal.addEventListener('click', revealSolution);
+
+    var btnNext = $('btnNext');
+    if (btnNext) btnNext.addEventListener('click', function () {
+      playSound('click');
+      advance();
+    });
+
+    var dialog = $('promotionDialog');
+    if (dialog) {
+      var choices = dialog.querySelectorAll
+        ? dialog.querySelectorAll('.promotion-choice') : [];
+      Array.prototype.forEach.call(choices, function (btn) {
+        btn.addEventListener('click', function () {
+          playSound('click');
+          closePromotion(normalizeType(btn.getAttribute('data-piece')));
+        });
+      });
+      dialog.addEventListener('click', function (event) {
+        if (event.target === dialog) closePromotion('q'); // fora = dama
+      });
+    }
+
     var btnCopy = $('btnCopyResult');
     if (btnCopy) btnCopy.addEventListener('click', copyResult);
 
@@ -1625,16 +3009,14 @@
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
     document.addEventListener('visibilitychange', function () {
-      // Fecha o tempo de decisão até aqui e recomeça daqui: aba oculta
-      // não conta nem no diário nem no ciclo.
-      accumulateClock(performance.now());
-      if (session && session.mode === 'daily' && !document.hidden) onTick();
+      // Fecha o tempo ativo até aqui: aba oculta não conta.
+      accumulateClock(nowMs());
+      updateTimerDisplay();
     });
     window.addEventListener('resize', drawCycleChart);
   }
 
   function init() {
-    buildBoard();
     bindControls();
     updateRatingDisplay();
     checkRatingAchievements();
@@ -1645,24 +3027,34 @@
     selectTab('daily');
     syncSoundFromSave();
     hideResult();
-    startDemo();            // mecanismo visível: tutorial jogável ao abrir
-    applyContrast();        // redesenha já com a preferência salva
-    applyYouAreThis();      // idem p/ EU SOU ESSE (sem tocar no texto)
+    // Preferências antes da primeira renderização da posição, para a
+    // animação de entrada das peças ser a dessa renderização.
+    applyContrast();
+    applyYouAreThis();
+    if (save.settings.tutorialSeen && dailyPositions(todayKey()).length) {
+      // Quem já viu o tutorial NÃO reabre nele: cai no Diário do dia.
+      hideTutorial(false);
+      startDaily(todayKey());
+    } else {
+      // Primeira visita: tutorial jogável + cartão dispensável sobre
+      // ele, sem modal bloqueando e sem roubar o foco.
+      startTutorial();
+      showTutorial(false);
+    }
     updateFeedbackLink();
-    // Primeira visita: cartão dispensável sobre o tutorial jogável,
-    // sem modal bloqueando e sem roubar o foco.
-    if (!save.settings.tutorialSeen) showTutorial(false);
-    else hideTutorial(false);
   }
 
-  // API mínima p/ depuração/integração (sem efeito no jogo).
+  // API mínima p/ depuração/integração/testes (sem efeito no jogo).
   window.PEAO_GAME = {
-    version: 1,
-    cycleIds: CYCLE_IDS.slice(),
+    version: 2,
+    cycleIds: function () {
+      return cycleSet().map(function (pos) { return pos.id; });
+    },
     tutorialIds: TUTORIAL_POSITIONS.map(function (pos) { return pos.id; }),
     getCopyText: function () { return lastCopyText; },
     startDaily: startDaily,
     startCycle: startCycle,
+    startTutorial: startTutorial,
     getState: function () {
       if (!session) return null;
       var position = currentPosition();
@@ -1670,14 +3062,46 @@
         mode: session.mode,
         index: session.index,
         total: session.positions.length,
-        score: session.score,
+        cleanCount: session.cleanCount,
+        resolvedCount: session.resolvedCount,
         finished: session.finished,
         positionId: position ? position.id : null,
+        ply: current ? current.ply : null,
+        done: current ? current.done : null,
+        failed: current ? current.failed : null,
+        hintLevel: current ? current.hintLevel : null,
+        hintCost: current ? current.hintCost : null,
+        isDebut: current ? current.isDebut : null,
+        ratingSettled: current ? current.ratingSettled : null,
+        ratingDelta: current ? current.ratingDelta : null,
+        rating: Math.round(save.rating),
         dateStr: session.dateStr,
         cycleNumber: session.cycleNumber
       };
     },
-    getSave: function () { return JSON.parse(JSON.stringify(save)); }
+    getSave: function () { return JSON.parse(JSON.stringify(save)); },
+    // Motor exposto p/ o validador/testes conferirem lances legais.
+    _engine: {
+      stateFromPosition: stateFromPosition,
+      legalMoves: legalMoves,
+      applyMove: applyMove,
+      findLegalMove: findLegalMove,
+      moveToUci: moveToUci,
+      moveNotation: moveNotation,
+      inCheck: inCheck,
+      isAttacked: isAttacked
+    },
+    _test: {
+      activateSquare: activateSquare,
+      attemptMove: attemptMove,
+      useHint: useHint,
+      revealSolution: revealSolution,
+      advance: advance,
+      squareFromPoint: squareFromPoint,
+      promotionOpen: promotionOpen,
+      tutorialOpen: tutorialOpen,
+      skipTutorial: skipTutorial
+    }
   };
 
   if (document.readyState === 'loading') {
