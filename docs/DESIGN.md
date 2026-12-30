@@ -25,7 +25,7 @@ O esqueleto que a reforma mantém, já nas regras decididas pelo comandante:
 
 - **Diário:** 10 posições, seed do dia igual para todo mundo, **sem teto de tempo** — cronômetro contando para cima, registrado no resultado (§5).
 - **Ciclo:** conjunto fixo de 30 posições repetido cada vez mais rápido; **recorde só com ≥ 27/30 limpas** (§6).
-- **Rating local Elo K=32 desde 1000, só na estreia** de cada posição, liquidado no primeiro erro, na dica nível 2 ou ao revelar — ou na conclusão limpa (§7).
+- **Rating local Elo K=32 desde 1000, piso 100, liquidado em toda apresentação** no Diário e no Ciclo — estreia ou repetida; tutorial e revisão voltar/avançar não valem — no primeiro erro, na dica nível 2 ou ao revelar, ou na conclusão limpa, com teto anti-farm de ganho líquido de **+24 por posição** (§7).
 - **Dica nível 1 grátis; nível 2 custa o limpa. Revelar conta falha** (§2).
 - **Tutorial jogável de 4 lições**, com isca defendida e botão de pular, fora do banco avaliável (§4).
 - **11 conquistas** (§9), as reais de `js/game.js`.
@@ -103,7 +103,7 @@ Cada posição é um objeto com estes campos — e só estes:
 ```js
 {
   "id": "pf2-009",             // único, estável; nunca reutilizar id de posição removida
-  "difficulty": 880,           // rating da posição, usado no Elo da estreia (§7)
+  "difficulty": 880,           // rating da posição, usado no Elo de cada apresentação (§7)
   "theme": "Peça pendurada",   // tema único da posição
   "turn": "w",                 // lado a mover = lado do jogador ('w' | 'b')
   "pieces": [                  // peças no tabuleiro, sem FEN
@@ -127,7 +127,7 @@ Regras do contrato:
 - **`difficulty`** é o rating da posição para o Elo; não aparece na tela antes de a posição fechar.
 - **`explanation`** é uma frase da autoria, dizendo o porquê da tática; aparece ao fechar ou revelar, junto do tema e da solução em notação. Ao resolver, continua visível na posição seguinte rotulada “Posição anterior: …”, com a nota de rating daquela posição quando houver, até o primeiro gesto (lance/dica/revelar) — §2. “Você errou” sem dizer o quê não entra.
 - **`hint`** é o texto da dica de nível 1 (§2). A dica de nível 2 não é dado: o jogo aponta a peça do lance esperado da `solution`.
-- As 4 posições do **tutorial** (§4) vivem embutidas em `js/game.js`, fora do banco, com ids próprios (`tut-1`…) e um campo extra `lesson`; nunca contam rating, estreia ou recorde.
+- As 4 posições do **tutorial** (§4) vivem embutidas em `js/game.js`, fora do banco, com ids próprios (`tut-1`…) e um campo extra `lesson`; nunca contam rating ou recorde.
 - Roque e en passant não são gerados: nenhum template os usa, então gerador e validador os ignoram. Posição que um dia os exija precisa primeiro estender o contrato (direitos de roque / casa de en passant), não só entrar no banco.
 
 ### Geração e validação por código
@@ -147,7 +147,7 @@ Limite honesto: gerador e validador provam legalidade, alternância, desfecho e 
 
 A página abre no **tutorial jogável**. Na primeira visita, um cartão “Como joga” dispensável (não modal: o jogo continua jogável atrás dele) resume as regras, com **Jogar o tutorial** e **Pular tutorial**. Quem pula vai direto aos modos; o botão **?** reabre o cartão a qualquer momento para refazer.
 
-São **4 lições**, em posições dedicadas fora do banco avaliável — não contam tempo, não contam rating, não queimam estreia e não entram em recorde. Usar o banco no tutorial queimaria estreias e esvaziaria o rating: proibido.
+São **4 lições**, em posições dedicadas fora do banco avaliável — não contam tempo, não contam rating e não entram em recorde. Usar o banco no tutorial faria aprender a mecânica já valendo rating: proibido.
 
 1. **Selecionar e capturar** — peça claramente pendurada: selecionar a própria peça e clicar na casa de destino (ou arrastar, ou setas + Enter) para capturar.
 2. **A isca defendida** — suspeito óbvio **defendido** e outra fraqueza real punível: conferir o defensor antes de fazer o lance; capturar a isca explica por que ela tinha defensor.
@@ -171,7 +171,7 @@ Regras do tutorial: texto de lição curto, nenhuma frase explica xadrez do zero
 | Resultado do dia | Limpa ✓ / resolvida não limpa ◐ / revelada ✕ por posição, contagem de limpas e resolvidas, tempo ativo registrado |
 | Tentativa oficial | A **primeira** vez que o Diário de hoje é completado é o resultado oficial salvo. Replay é treino, marcado **(treino)**, e não sobrescreve o oficial |
 | Arquivo | Seletor com **hoje e os 13 dias anteriores**, cada um com a seed do seu dia; jogar dia anterior é treino. Dias mais antigos são expansão futura (§14) |
-| Rating | Só muda em posição **estreia** (§7), inclusive jogando arquivo — estreia é estreia, venha de onde vier |
+| Rating | **Toda apresentação liquida uma vez** (§7) — estreia ou repetida, inclusive jogando arquivo ou replay: errar posição conhecida derruba igual; acertar sobe só até o teto de +24 líquido da posição |
 
 ### Resultado copiável
 
@@ -202,7 +202,7 @@ O Ciclo é a ideia do Daniel: repetir o mesmo conjunto até o reconhecimento —
 | Fim do ciclo | Ao fechar as 30: limpas/30, resolvidas, tempo ativo total e comparação com o recorde |
 | Recorde | Só vale ciclo com **≥ 27/30 limpas**. Recorde é o **menor tempo ativo** entre os ciclos válidos. Abaixo de 27 limpas entra no histórico marcado como não válido para recorde |
 | Meta | Sempre do próprio jogador: **baixar o próprio tempo** mantendo ≥ 27/30 limpas. Ex.: “baixar de 3:12 para 2:53” |
-| Rating | Posição repetida **não** muda rating (§7). No Ciclo, o que melhora é tempo e limpa |
+| Rating | **Toda apresentação liquida** (§7), inclusive repetida: errar derruba sempre; acertar sobe só até o teto de +24 líquido da posição, então repetir o Ciclo não farma rating. Tempo e limpa continuam medindo o recorde |
 
 ### Gráfico e histórico
 
@@ -215,30 +215,35 @@ O Ciclo é a ideia do Daniel: repetir o mesmo conjunto até o reconhecimento —
 
 Não há tabela equivalente ao gráfico: a lista de histórico é o equivalente em texto atual. Tabela do gráfico é item **futuro** (§14), não promessa atual.
 
-## 7. Rating local — Elo K=32 desde 1000, só na estreia
+## 7. Rating local — Elo K=32 desde 1000, toda apresentação liquida (com teto anti-farm)
 
 Na tela, sempre **“rating local (provisório)”**. Nunca “rating” pelado, nunca comparado com rating de outro site.
 
+Correção de bug registrada: antes, só a estreia de cada posição liquidava rating — errar uma posição repetida não perdia nada. Posição conhecida e ainda assim errada é informação, e agora derruba igual. O anti-farm saiu da trava da estreia e virou teto de ganho por posição: errar sempre derruba, acertar sobe até o teto, repetir não farma.
+
 | Item | Regra |
 |---|---|
-| Começo | **1000** |
+| Começo e piso | **1000**, com **piso 100** |
 | Fórmula | Elo clássico contra a `difficulty` da posição: esperado = 1 / (1 + 10^((difficulty − seu_rating) / 400)); variação = **K × (resultado − esperado)**, **K = 32** |
 | Resultado | 1 só na **conclusão limpa**; 0 em qualquer outro desfecho (erro, dica nível 2 ou revelar). Sem meio-ponto, sem crédito parcial |
-| Quando liquida | **Só na estreia** de cada posição — a primeira vez que ela vale rating, em qualquer modo. A liquidação acontece no **primeiro evento que decide**: no **primeiro lance legal errado**, na **dica de nível 2** ou ao **revelar**, liquida como derrota na hora; na **conclusão limpa**, liquida como vitória. Liquidada uma vez, abandonar a posição depois não desfaz |
-| O que não liquida | Lance ilegal, dica de nível 1, selecionar peça adversária/casa vazia e as 4 lições do tutorial nunca mexem no rating |
+| Quando liquida | **Toda apresentação no Diário e no Ciclo liquida uma vez** — estreia ou repetida, tanto faz. A liquidação acontece no **primeiro evento que decide**: no **primeiro lance legal errado**, na **dica de nível 2** ou ao **revelar**, liquida como derrota na hora; na **conclusão limpa**, liquida como vitória. Liquidada aquela apresentação, abandonar a posição depois não desfaz; uma nova apresentação da mesma posição liquida de novo |
+| O que não liquida | Lance ilegal, dica de nível 1, selecionar peça adversária/casa vazia, as 4 lições do tutorial e a **revisão voltar/avançar** (revisitar posição já apresentada, somente leitura) nunca mexem no rating |
+| Anti-farm (livro-razão) | Um livro-razão por posição (`save.ratingLedger`, id → líquido já ganho/perdido nela) impõe **teto de ganho líquido de +24 por posição**: o ganho positivo só entra até o líquido daquela posição atingir +24 — pode vir cortado, parcial ou zero, e a tela explica quando o teto cortou. A **perda é sempre integral** (só segurada pelo piso 100) e baixa o líquido da posição, **reabrindo espaço para recuperar até o teto** acertando depois |
 | Tempo | **Fora da fórmula.** Rápido ou lento, fechar limpa vale o mesmo. Velocidade se mede no Ciclo |
-| Arredondamento e piso | Variação arredondada para inteiro; **piso 100**. A variação (+12/−9) e o novo rating aparecem na tela |
-| Repetição | Posição já estreada nunca muda o rating de novo — a tela avisa que aquela posição o jogador já conhecia |
+| Arredondamento e piso | Variação arredondada para inteiro; **piso 100**. A variação aplicada (+12/−9, ou cortada pelo teto da posição/pelo piso) e o novo rating aparecem na tela |
+| Repetição | Posição repetida liquida igual à estreia: **errar derruba sempre; acertar sobe só até o teto** daquela posição. “Estreia” é só informação (posição nunca vista), não trava de rating |
 
-### Por que “só na estreia” é a regra honesta
+### Por que o teto por posição é a regra honesta
 
-- Se posição repetida desse rating, bastava farmar o próprio Ciclo: na décima volta a pessoa já sabe o lance de cor, e o rating subiria sem melhorar em posição nova nenhuma.
-- Liquidar no primeiro erro (e não só ao fechar) impede “tentar até acertar” virar vitória de rating: a posição pode ser resolvida depois para aprender, mas a estreia já foi decidida.
-- Cada número mede uma coisa só: **rating mede leitura de posição nova; tempo de ciclo mede reconhecimento de posição conhecida.** Misturar os dois estraga os dois.
+- A regra antiga, “só na estreia”, tinha um furo simétrico ao farm: errar posição conhecida custava zero, e o rating ficava surdo justamente ao erro mais revelador — conhecer e ainda assim não fazer o lance.
+- Sem teto nenhum, bastava farmar o próprio Ciclo: na décima volta a pessoa já sabe o lance de cor, e o rating subiria sem melhorar em posição nova nenhuma. O teto de +24 líquido fecha esse caminho sem fechar o ouvido para o erro.
+- Com teto + perda integral, cada posição rende **no máximo +24 líquido na vida toda**: para subir além disso, é preciso acertar posições diferentes — ou recuperar, acertando, o que uma perda reabriu. Repetir acertando para no teto; repetir errando continua derrubando.
+- Liquidar no primeiro erro (e não só ao fechar) impede “tentar até acertar” virar vitória de rating naquela apresentação: a posição pode ser resolvida depois para aprender, mas aquela apresentação já foi decidida.
+- Cada número mede uma coisa só: **rating mede fechar limpa a apresentação (nova ou conhecida) contra a dificuldade, sem uma posição só pagar infinito; tempo de ciclo mede velocidade de reconhecimento.** Misturar os dois estraga os dois.
 - Sem backend, não há calibração entre pessoas: o rating compara o jogador de hoje com o de ontem, e a tela diz isso. Prometer mais seria mentira com número bonito.
-- Consequência aceita e dita na interface: quando as estreias do banco acabarem, o rating para de mexer até entrar posição nova. Isso é o sistema sendo honesto, não um bug.
+- Consequência aceita e dita na interface: quando todas as posições já estiverem no teto, acertar não sobe mais até uma perda reabrir espaço ou entrar posição nova — mas errar continua derrubando. Isso é o sistema sendo honesto, não um bug.
 
-Save versionado (v2) em localStorage: migra rating, preferências, conquistas e dias jogados do save v1; como os ids atuais são `pf2-*`, todas as posições do banco estreiam no rating mesmo com save antigo migrado.
+Save versionado (v2) em localStorage: migra rating, preferências, conquistas e dias jogados do save v1. Save antigo sem livro-razão: as posições já vistas entram no livro-razão com **+12 líquido inicial** (metade do teto) — nem farmam do zero repetindo conhecidas, nem ficam só no prejuízo; posição nunca vista começa com líquido 0.
 
 ## 8. Acerto, erro e explicação
 
@@ -257,7 +262,7 @@ Os textos são **fixos** por situação — não há falas rotativas. Rotação 
 
 ## 9. Progressão e conquistas
 
-Três trilhos, todos do jogador contra ele mesmo: **rating local** nas estreias (§7), **tempo de ciclo** descendo com ≥ 27/30 limpas (§6) e **conquistas + dias jogados acumulados** (contador que nunca reseta). Sem XP, sem moeda, sem nível que trava conteúdo; os dois modos abertos desde o primeiro minuto.
+Três trilhos, todos do jogador contra ele mesmo: **rating local** a cada apresentação no Diário/Ciclo, com teto anti-farm por posição (§7), **tempo de ciclo** descendo com ≥ 27/30 limpas (§6) e **conquistas + dias jogados acumulados** (contador que nunca reseta). Sem XP, sem moeda, sem nível que trava conteúdo; os dois modos abertos desde o primeiro minuto.
 
 As conquistas são **11**, exatamente as de `ACHIEVEMENTS` em `js/game.js`:
 
@@ -279,7 +284,7 @@ Conquista desbloqueada aparece na lista de conquistas e é anunciada no resultad
 
 ## 10. Retenção honesta
 
-**Por que voltar amanhã:** baixar o próprio tempo de ciclo; Diário novo com seed do dia e resultado copiável para comparar; rating subindo em posição nova; arquivo de 14 dias (hoje + 13 anteriores) para o dia perdido, sem pressa.
+**Por que voltar amanhã:** baixar o próprio tempo de ciclo; Diário novo com seed do dia e resultado copiável para comparar; rating respondendo a cada apresentação — sobe acertando até o teto de cada posição e derruba errando, sem farmar repetição; arquivo de 14 dias (hoje + 13 anteriores) para o dia perdido, sem pressa.
 
 **O que NÃO fazemos (regra, não promessa):**
 
@@ -296,7 +301,7 @@ Se o jogo só retém com truque, o problema é o jogo.
 Tom: direto, curto, bem-humorado, em português. O jogo brinca **com** o jogador, nunca **do** jogador: erro ganha explicação, não deboche. Os textos atuais são fixos por situação (§8); os principais:
 
 - Tagline: **“Bata o olho. Ache a fraqueza. Faça o lance.”**
-- Rating: **“Rating local (provisório):”** + valor, com a explicação de que só muda em posição nova.
+- Rating: **“Rating local (provisório):”** + valor, com a explicação de que liquida em toda apresentação no Diário/Ciclo e repetir não farma além do teto de +24 líquido por posição.
 - Diário: **“10 posições táticas do dia… sem limite de tempo — faça o lance certo em cada uma.”** e, ao jogar, “o cronômetro começa no seu primeiro gesto, sem limite de tempo”.
 - Ciclo: **“As mesmas 30 posições… (errou, tenta de novo; revelar conta como falha). O cronômetro mede o tempo ativo total e o recorde só vale com ≥27/30 limpas.”**
 - Fim de Diário: **“Diário terminado: X/10 limpas em m:ss.”** + resultado copiável + **Copiar resultado** · **Rejogar este dia (treino)**.
@@ -348,7 +353,7 @@ Fora de propósito, para a reforma provar a mecânica nova antes de enfeitar:
 2. **Posição descrita em texto** corrido para leitor de tela (hoje: `aria-label` casa a casa + anúncios `aria-live`).
 3. **Zoom de 200%** sem perder o tabuleiro, testado e garantido.
 4. **Falas rotativas** de acerto/erro (hoje os textos são fixos por situação).
-5. Banco autoral maior: mais estreias para o rating e conjuntos novos de Ciclo; temas novos (só iscas, só torres).
+5. Banco autoral maior: mais posições novas para o rating render além dos tetos atuais e conjuntos novos de Ciclo; temas novos (só iscas, só torres).
 6. Banco externo de licença livre com o mesmo validador e explicação revisada — nunca despejar banco cru.
 7. Arquivo do Diário além de hoje + 13 dias anteriores, e conquistas novas além das 11 atuais.
 
@@ -380,12 +385,12 @@ Checklist da reforma — item reprovado volta para o especialista dono do arquiv
 - [ ] Banco no contrato da §3: `pieces` + `turn` (lado do jogador), `solution` UCI de comprimento ímpar alternando jogador/adversário, `hint`, `explanation`, `difficulty`, `theme`, ids `pf2-*`; sem FEN e sem campo `weak` residual.
 - [ ] Total do banco confere com `js/positions.js` na hora da revisão (hoje: **59 posições autorais validadas**).
 - [ ] `node tools/validate-positions.mjs` passa limpo; `tools/generate-positions.py` existe e é a origem do banco gerado.
-- [ ] Tutorial usa só as 4 lições dedicadas fora do banco, incluindo a isca defendida, com botão de pular; nenhuma estreia é queimada aprendendo.
+- [ ] Tutorial usa só as 4 lições dedicadas fora do banco, incluindo a isca defendida, com botão de pular; aprender a mecânica não vale rating.
 
 **Modos, rating e cronômetro**
 - [ ] Diário: 10 posições, seed do dia (America/Sao_Paulo), **sem teto de 60s** — cronômetro contando o tempo ativo e registrado no resultado; arquivo hoje + 13 dias; resultado copiável ✓/◐/✕ com legenda, tempo e “(treino)” em arquivo/replay.
 - [ ] Ciclo: conjunto fixo de 30 repetido, ordem com seed do número do ciclo, tempo ativo total, **recorde só com ≥ 27/30 limpas**, gráfico com símbolo + número, linha do recorde em texto e histórico em lista.
-- [ ] Rating local (provisório) Elo **K=32 desde 1000**, piso 100, muda **só na estreia** e liquida no primeiro erro, na dica nível 2 ou ao revelar (derrota) ou na conclusão limpa (vitória); repetir posição não mexe no número.
+- [ ] Rating local (provisório) Elo **K=32 desde 1000**, piso 100, liquida **uma vez em toda apresentação** no Diário/Ciclo — estreia ou repetida; tutorial e revisão voltar/avançar não valem — no primeiro erro, na dica nível 2 ou ao revelar (derrota) ou na conclusão limpa (vitória); livro-razão com teto de **+24 líquido por posição**: ganho cortado no teto, perda sempre integral reabrindo espaço para recuperar, e save antigo sem livro-razão semeia posições já vistas com **+12** líquido inicial.
 
 **Conquistas, acessibilidade e direitos**
 - [ ] As **11 conquistas** da §9 são exatamente as de `ACHIEVEMENTS` em `js/game.js`, nome e condição.

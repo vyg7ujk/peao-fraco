@@ -39,14 +39,22 @@
  *     tempos/acertos e histórico salvos. Recorde só com >= 27/30
  *     LIMPAS (sem erro, sem revelar e sem dica nível 2).
  *   - Rating local estilo puzzle desde 1000 (Elo K=32 contra a
- *     difficulty, piso 100): só muda na ESTREIA de cada posição. A
- *     posição é marcada como vista no primeiro lance LEGAL; o rating é
- *     liquidado na hora no primeiro erro, na dica nível 2 ou ao revelar
- *     (abandonar depois não escapa), e na conclusão limpa como vitória.
- *     Nunca liquida duas vezes. A variação (+12/-9) aparece na tela.
+ *     difficulty, piso 100): vale em TODA apresentação no Diário e no
+ *     Ciclo, mesmo de posição repetida (tutorial e revisão voltar/
+ *     avançar não valem). Liquida uma vez por apresentação, na hora:
+ *     primeiro erro, dica nível 2 ou revelar = derrota; conclusão
+ *     limpa = vitória (abandonar depois do erro não escapa). A
+ *     variação (+12/−9) aparece na tela (#ratingDelta + mensagem).
+ *     Anti-farm: livro-razão por posição (save.ratingLedger {id: net})
+ *     com teto de ganho líquido de +24 por posição — repetir
+ *     acertando não infla além do teto; a perda sempre aplica
+ *     integral (respeitando o piso 100) e reabre espaço para
+ *     recuperar até o teto. A posição é marcada como vista no
+ *     primeiro lance LEGAL (histórico/migração, não trava o rating).
  *   - Save versionado novo (v2): migra rating, preferências, conquistas
- *     e dias jogados do save v1 se ele existir. Como os ids novos são
- *     pf2-*, todos estreiam no rating mesmo com o save antigo migrado.
+ *     e dias jogados do save v1 se ele existir. Save v2 antigo, sem
+ *     ratingLedger: cada posição em seenIds entra no livro-razão com
+ *     net inicial de +12 (nem farma do zero, nem fica só no prejuízo).
  *   - Tutorial jogável: 4 posições próprias embutidas aqui (fora do
  *     banco), sem rating nem marca de vista.
  *   - Resolver uma posição avança SOZINHO após uma celebração breve
@@ -92,6 +100,12 @@
   var RATING_START = 1000;
   var RATING_K = 32;
   var RATING_FLOOR = 100;
+  // Teto de ganho LÍQUIDO por posição (livro-razão): acertar a mesma
+  // posição repetido rende no máximo +24 no total; perder sempre
+  // derruba integral e reabre espaço p/ recuperar até esse teto.
+  var RATING_POSITION_NET_CAP = 24;
+  // Net inicial de cada posição já vista ao migrar save v2 sem ledger.
+  var RATING_LEDGER_MIGRATION_NET = 12;
   var OPPONENT_DELAY_MS = 450; // respiro antes da resposta do adversário
   var REVEAL_STEP_MS = 650;    // passo da animação ao revelar a solução
   var SOLVED_CELEBRATION_MS = 900; // celebração breve antes do avanço automático
@@ -329,7 +343,9 @@
     return {
       version: 2,
       rating: RATING_START,
-      seenIds: [],          // posições já concluídas (estreia queimada)
+      seenIds: [],          // posições já vistas (1º lance legal)
+      ratingLedger: {},     // id -> net de rating já ganho/perdido nela
+                            // (teto de ganho líquido: +24 por posição)
       dailyResults: {},     // 'YYYY-MM-DD' -> resultado oficial do dia
       cycleHistory: [],     // [{cycle, score, resolved, total, timeSec, ...}]
       bestCycle: null,      // recorde válido (>= 27/30 limpas)
@@ -343,6 +359,15 @@
 
   function isPlainObject(v) {
     return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+  // Grava propriedade PRÓPRIA mesmo p/ ids '__proto__'/'constructor'/
+  // 'prototype': atribuição comum em '__proto__' mexeria no protótipo
+  // em vez de criar a entrada (some do JSON e fura o anti-farm).
+  // Enumerable p/ Object.keys/JSON.stringify enxergarem a entrada.
+  function setOwn(obj, key, value) {
+    Object.defineProperty(obj, key, {
+      value: value, enumerable: true, writable: true, configurable: true
+    });
   }
   function finiteNonNeg(v) {
     return typeof v === 'number' && isFinite(v) && v >= 0;
@@ -446,6 +471,21 @@
     };
   }
 
+  // ratingLedger: mapa id (string) -> net (número finito, arredondado
+  // e no máximo o teto). Entrada inválida cai fora; net negativo é
+  // legítimo (perdeu mais do que ganhou nela) e fica como está.
+  function sanitizeRatingLedger(data) {
+    var out = {};
+    if (!isPlainObject(data)) return out;
+    Object.keys(data).forEach(function (id) {
+      if (!id) return;
+      var v = data[id];
+      if (typeof v !== 'number' || !isFinite(v)) return;
+      setOwn(out, id, Math.min(RATING_POSITION_NET_CAP, Math.round(v)));
+    });
+    return out;
+  }
+
   // Copia só campos conhecidos e tipados de um save qualquer (v1 ou v2).
   // Tipo errado em qualquer campo é descartado, nunca propagado.
   function absorbSave(save, data, isV2) {
@@ -469,12 +509,25 @@
     );
     if (isV2) {
       // Campos cuja semântica mudou na reforma só vêm do save v2; do v1
-      // migram rating/preferências/conquistas/dias (os ids pf2-* estreiam
-      // de qualquer forma, então seenIds/daily/cycle antigos não valem).
+      // migram rating/preferências/conquistas/dias (seenIds/daily/cycle
+      // antigos não valem; o livro-razão começa vazio).
       if (Array.isArray(data.seenIds)) {
         save.seenIds = data.seenIds.filter(function (id) {
           return typeof id === 'string' || typeof id === 'number';
         }).map(String);
+      }
+      if (isPlainObject(data.ratingLedger)) {
+        save.ratingLedger = sanitizeRatingLedger(data.ratingLedger);
+      } else {
+        // Save v2 antigo (sem livro-razão): posição já vista entra com
+        // net inicial moderado (+12), p/ não farmar do zero repetindo
+        // conhecida nem ficar só no prejuízo. Determinístico: sem
+        // persistir ainda, recarregar semeia igual; o primeiro
+        // persist() grava o ledger semeado.
+        save.ratingLedger = {};
+        save.seenIds.forEach(function (id) {
+          if (id) setOwn(save.ratingLedger, id, RATING_LEDGER_MIGRATION_NET);
+        });
       }
       save.dailyResults = sanitizeDailyResults(data.dailyResults);
       save.cycleHistory = sanitizeCycleHistory(data.cycleHistory);
@@ -522,10 +575,11 @@
 
   var save = loadSave();
   var seenIds = {};
-  save.seenIds.forEach(function (id) { seenIds[String(id)] = true; });
+  save.seenIds.forEach(function (id) { setOwn(seenIds, String(id), true); });
 
   function persist() {
     save.seenIds = Object.keys(seenIds);
+    if (!isPlainObject(save.ratingLedger)) save.ratingLedger = {};
     save.daysPlayed = Math.max(save.daysPlayed, save.playedDates.length);
     try {
       window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
@@ -1026,7 +1080,8 @@
   var carriedExplanation = ''; // explicação+rating da posição anterior,
                                // visível na seguinte até o 1º gesto nela
   var lastRatingDelta = null;  // última variação de rating LIQUIDADA
-                               // (null = nenhuma ainda; repetida não apaga)
+                               // (null = nenhuma ainda; toda liquidação
+                               // atualiza, inclusive repetida e ±0)
 
   function later(fn, ms) {
     var id = setTimeout(function () {
@@ -1319,41 +1374,69 @@
     if (el) el.textContent = text;
   }
 
-  // Objetivo derivado SÓ do tema (nunca revela o lance da solução).
+  // Objetivo derivado SÓ do tema (nunca revela o lance nem a casa da
+  // solução). Cada texto é completo e específico — diz o alvo e o que
+  // ganhar, nunca um vago "puna a fraqueza" — e curto o bastante
+  // (≤ 40 caracteres) p/ caber nas 2 linhas estreitas do celular sem
+  // depender das reticências do corte.
   function objectiveText(position) {
     var theme = String((position && position.theme) || '').trim();
     var lower = theme.toLowerCase();
     if (lower.indexOf('tutorial') === 0) {
-      // Tutorial: o próprio tema, sem o prefixo "Tutorial — ".
+      // Lições conhecidas ganham objetivo concreto (o tema sozinho,
+      // ex. "fazer o lance", não diz o quê); tema novo de tutorial
+      // cai no próprio tema, sem o prefixo "Tutorial — ".
+      if (lower.indexOf('selecionar e capturar') !== -1) {
+        return 'Objetivo: capture o cavalo pendurado';
+      }
+      if (lower.indexOf('isca defendida') !== -1) {
+        return 'Objetivo: evite a isca, capture a torre';
+      }
+      if (lower.indexOf('fazer o lance') !== -1) {
+        return 'Objetivo: dê mate em 1';
+      }
+      if (lower.indexOf('a tática continua') !== -1) {
+        return 'Objetivo: garfo de cavalo, ganhe a dama';
+      }
       var rest = theme.replace(/^tutorial\s*[—–-]\s*/i, '').trim();
       return 'Objetivo: ' + (rest || 'faça o lance tático');
     }
     var mateIn = lower.match(/mate em (\d+)/);
     if (mateIn) return 'Objetivo: dê mate em ' + mateIn[1];
     if (lower.indexOf('mate de corredor') !== -1) {
-      return 'Objetivo: mate na última fileira';
+      return 'Objetivo: dê mate de corredor';
     }
     if (lower.indexOf('garfo') !== -1) {
-      return 'Objetivo: garfo de cavalo — ganhe material';
+      return 'Objetivo: garfo de cavalo, ganhe a dama';
     }
     if (lower.indexOf('espeto') !== -1) {
-      return 'Objetivo: espeto — ganhe material';
+      return 'Objetivo: faça espeto, ganhe a dama';
+    }
+    // Defensor cravado ANTES da cravada genérica: o tema contém
+    // "cravad" e cairia no texto errado (a peça a explorar não é a
+    // cravada, é a que o defensor cravado não consegue defender).
+    if (lower.indexOf('defensor cravado') !== -1) {
+      return 'Objetivo: ganhe a dama mal defendida';
     }
     if (lower.indexOf('cravad') !== -1) {
-      return 'Objetivo: explore a peça cravada';
+      return 'Objetivo: ganhe o cavalo cravado';
     }
     if (lower.indexOf('pendurada') !== -1) {
-      return 'Objetivo: capture a peça pendurada';
+      return 'Objetivo: capture a torre pendurada';
     }
-    if (lower.indexOf('peão fraco') !== -1 ||
-        lower.indexOf('torre fraca') !== -1) {
-      return 'Objetivo: puna a fraqueza';
+    // Peão fraco e torre fraca separados: o alvo nomeado é o que
+    // responde o "puna o quê?" sem revelar o lance.
+    if (lower.indexOf('peão fraco') !== -1) {
+      return 'Objetivo: capture o peão fraco';
+    }
+    if (lower.indexOf('torre fraca') !== -1) {
+      return 'Objetivo: puna a torre mal defendida';
     }
     if (lower.indexOf('rei exposto') !== -1) {
-      return 'Objetivo: explore o rei exposto';
+      return 'Objetivo: puna o rei exposto sem escudo';
     }
     if (lower.indexOf('promoção') !== -1) {
-      return 'Objetivo: promova o peão';
+      return 'Objetivo: promova o peão a dama';
     }
     return 'Objetivo: faça o lance tático';
   }
@@ -1527,40 +1610,67 @@
   /* ------------------------------------------------------------------ */
 
   // Marca a posição como vista no primeiro lance LEGAL (ilegal não
-  // queima a estreia; tutorial nunca marca). Persiste na hora: sair
-  // da página depois disso não devolve a estreia.
+  // marca; tutorial nunca marca). É histórico (e fonte da semeadura
+  // do ledger na migração), não trava o rating: posição repetida
+  // liquida igual. Persiste na hora.
   function markSeenOnFirstLegalMove() {
     if (!session || session.mode === 'tutorial' || !current) return;
     if (current.legalMoveMade) return;
     current.legalMoveMade = true;
-    seenIds[String(current.position.id)] = true;
+    setOwn(seenIds, String(current.position.id), true);
     persist();
   }
 
-  // Elo K=32 contra a difficulty, SÓ na estreia da posição (tutorial
-  // não conta). Liquida UMA vez: no primeiro erro/dica nível 2/revelar
+  // Elo K=32 contra a difficulty, em TODA apresentação que vale
+  // rating (Diário e Ciclo; tutorial e revisão não valem). Liquida
+  // UMA vez por apresentação: no primeiro erro/dica nível 2/revelar
   // (derrota, na hora — abandonar depois não escapa) ou na conclusão
-  // limpa (vitória). Devolve a variação; chamadas seguintes devolvem
-  // a mesma variação sem liquidar de novo. Não-estreia devolve null.
+  // limpa (vitória). Devolve a variação aplicada; chamadas seguintes
+  // na mesma apresentação devolvem a mesma variação sem liquidar de
+  // novo. Tutorial/revisão devolvem null.
+  //
+  // Anti-farm (livro-razão save.ratingLedger {id: net}): o ganho
+  // positivo só entra até o net daquela posição atingir o teto de
+  // +24 — repetir acertando não infla. A perda sempre aplica
+  // integral (só o piso 100 segura) e baixa o net, reabrindo espaço
+  // p/ recuperar até o teto. O net anda pela variação APLICADA (não
+  // pela teórica): no piso, perder sem cair não vira crédito p/
+  // farmar depois.
   function settleRating(position, clean) {
     if (!session || session.mode === 'tutorial' || !current ||
         session.reviewing) return null;
     if (current.ratingSettled) return current.ratingDelta;
     current.ratingSettled = true;
-    if (!current.isDebut) {
-      current.ratingDelta = null;
-      return null;
-    }
-    seenIds[String(position.id)] = true;
-    var difficulty = typeof position.difficulty === 'number' ? position.difficulty : 1000;
+    var id = String(position.id);
+    setOwn(seenIds, id, true);
+    var difficulty = (typeof position.difficulty === 'number' &&
+      isFinite(position.difficulty)) ? position.difficulty : 1000;
     var expected = 1 / (1 + Math.pow(10, (difficulty - save.rating) / 400));
     var before = save.rating;
-    save.rating = Math.max(RATING_FLOOR,
-      Math.round(save.rating + RATING_K * ((clean ? 1 : 0) - expected)));
-    current.ratingDelta = save.rating - before;
-    // Última variação liquidada p/ o #ratingDelta. Só aqui (liquidação
-    // de verdade, estreia, uma vez): posição repetida devolve null
-    // acima e NÃO apaga a última variação mostrada.
+    var rawDelta = Math.round(
+      before + RATING_K * ((clean ? 1 : 0) - expected)) - before;
+    if (!isPlainObject(save.ratingLedger)) save.ratingLedger = {};
+    // Só vale net PRÓPRIO: sem hasOwnProperty, id 'constructor' leria
+    // o herdado de Object.prototype em vez de começar do zero.
+    var netBefore = (Object.prototype.hasOwnProperty.call(save.ratingLedger, id) &&
+      typeof save.ratingLedger[id] === 'number' &&
+      isFinite(save.ratingLedger[id])) ? save.ratingLedger[id] : 0;
+    var applied;
+    current.ratingCapped = false;
+    current.ratingFloorHit = false;
+    if (rawDelta > 0) {
+      var allowance = Math.max(0, RATING_POSITION_NET_CAP - netBefore);
+      applied = Math.min(rawDelta, allowance);
+      current.ratingCapped = applied < rawDelta;
+    } else {
+      applied = Math.max(rawDelta, RATING_FLOOR - before);
+      current.ratingFloorHit = applied > rawDelta;
+    }
+    save.rating = before + applied;
+    setOwn(save.ratingLedger, id, netBefore + applied);
+    current.ratingDelta = applied;
+    // Última variação liquidada p/ o #ratingDelta embaixo do
+    // tabuleiro: toda liquidação atualiza (repetida e ±0 também).
     lastRatingDelta = current.ratingDelta;
     updateRatingDisplay();
     checkRatingAchievements();
@@ -1568,14 +1678,26 @@
     return current.ratingDelta;
   }
 
+  // Nota curta da variação liquidada, sempre que liquidou (estreia
+  // ou repetida). Ganho cortado pelo teto explica o porquê; tutorial
+  // e não-liquidação (delta null) não têm nota.
   function ratingNote(delta) {
     if (!session || session.mode === 'tutorial') return '';
-    if (!current || !current.isDebut || delta === null) {
-      return ' Rating não muda: essa posição você já conhecia.';
-    }
+    if (delta === null || delta === undefined) return '';
     var sign = delta > 0 ? '+' : delta < 0 ? '−' : '±';
-    return ' Rating ' + sign + Math.abs(delta) +
-      ' (agora ' + Math.round(save.rating) + ').';
+    var note = ' Rating ' + sign + Math.abs(delta) +
+      ' (agora ' + Math.round(save.rating) + ')';
+    if (current && current.ratingCapped) {
+      note += delta === 0
+        ? ': essa posição já rendeu o máximo (+' +
+          RATING_POSITION_NET_CAP + ' líquido); errar ainda derruba.'
+        : ': teto dessa posição atingido (já rendeu o máximo).';
+    } else if (current && current.ratingFloorHit && delta === 0) {
+      note += ': piso de ' + RATING_FLOOR + ' do rating.';
+    } else {
+      note += '.';
+    }
+    return note;
   }
 
   function unlockAchievement(id) {
@@ -1678,12 +1800,17 @@
       hintCost: false,        // dica nível 2 custou o "limpa"
       revealed: false,
       hasRendered: false,     // animação de entrada só na 1ª renderização
-      // Estreia decidida ao apresentar (antes de marcar vista): o
-      // primeiro lance legal marca vista; rating liquida uma vez só.
-      isDebut: session.mode !== 'tutorial' && !seenIds[String(position.id)],
+      // Estreia (nunca vista) é só informação: o rating liquida uma
+      // vez por apresentação, estreia ou repetida (Diário/Ciclo).
+      // hasOwnProperty: '__proto__'/'constructor' herdados são truthy
+      // e marcariam estreia como repetida sem nunca ter sido vista.
+      isDebut: session.mode !== 'tutorial' &&
+        !Object.prototype.hasOwnProperty.call(seenIds, String(position.id)),
       legalMoveMade: false,
       ratingSettled: false,
       ratingDelta: null,
+      ratingCapped: false,    // ganho cortado pelo teto do ledger
+      ratingFloorHit: false,  // perda segurada pelo piso 100
       done: false,            // resolvida (avança sozinha) ou revelada/quebrada (Próxima)
       locked: false,          // aguardando adversário/revelação/celebração
       autoAdvancePending: false // celebração agendada; Próxima fica escondido
@@ -1821,8 +1948,10 @@
       hasRendered: true, // sem animação de entrada na revisão
       isDebut: false,
       legalMoveMade: true,
-      ratingSettled: true,
+      ratingSettled: true, // revisão nunca liquida rating
       ratingDelta: null,
+      ratingCapped: false,
+      ratingFloorHit: false,
       done: true,
       locked: true,
       autoAdvancePending: false
@@ -2023,7 +2152,7 @@
     // Tentativa de lance de verdade (promoção já escolhida, se havia
     // diálogo): aposenta a explicação da posição anterior.
     clearCarriedExplanation();
-    // Lance legal (certo ou errado): marca vista/queima a estreia.
+    // Lance legal (certo ou errado): marca a posição como vista.
     markSeenOnFirstLegalMove();
     if (matchesExpected(move)) {
       playPlayerMove(move);
@@ -2071,15 +2200,16 @@
     current.wrongCount += 1;
     current.selected = null;
     playSound('wrong');
-    // Primeiro erro liquida o rating da estreia NA HORA (não espera
-    // concluir; abandonar depois não escapa). Não liquida duas vezes.
+    // Primeiro erro liquida o rating NA HORA (toda apresentação que
+    // vale rating, repetida também; não espera concluir e abandonar
+    // depois não escapa). Não liquida duas vezes na apresentação.
     var wasSettled = current.ratingSettled;
     var delta = settleRating(current.position, false);
     var expected = findLegalMove(current.state, expectedUci());
     setMessage(wrongMoveReason(move, expected) +
       ' A posição ficou marcada como falhada — tente de novo' +
       (current.wrongCount >= 2 ? ', ou peça uma dica.' : '.') +
-      (!wasSettled && current.isDebut ? ratingNote(delta) : ''));
+      (!wasSettled ? ratingNote(delta) : ''));
     current.flash = { sq: move.to, cls: 'wrong' };
     renderBoard();
     later(function () {
@@ -2293,8 +2423,8 @@
   }
 
   // Dica: 1ª vez o texto da posição (grátis); 2ª vez seleciona a peça
-  // certa e CUSTA o "limpa" (marca falhada p/ rating de estreia e
-  // recorde, sem encerrar a posição). Avisa nas duas mensagens.
+  // certa e CUSTA o "limpa" (marca falhada p/ rating e recorde, sem
+  // encerrar a posição). Avisa nas duas mensagens.
   function useHint() {
     if (!session || session.finished || !current || current.done ||
         current.locked || promotionPending || session.reviewing) return;
@@ -2313,7 +2443,7 @@
       if (expected) {
         var wasSettled = current.ratingSettled;
         current.hintCost = true;
-        current.failed = true; // não-limpa p/ recorde e rating de estreia
+        current.failed = true; // não-limpa p/ recorde e rating
         var delta = settleRating(current.position, false);
         current.selected = expected.from;
         var piece = current.state.board[expected.from];
@@ -2321,8 +2451,8 @@
           (piece ? pieceWithArticle(piece.type) : 'a peça') + ' de ' +
           expected.from + ' (já selecionei). Agora ache a casa de destino. ' +
           '⚠ Essa dica custou o "limpa": a posição conta como falhada ' +
-          'para rating de estreia e recorde, mas você continua jogando.' +
-          (!wasSettled && current.isDebut ? ratingNote(delta) : ''));
+          'para rating e recorde, mas você continua jogando.' +
+          (!wasSettled ? ratingNote(delta) : ''));
         renderBoard();
         updateActionButtons();
       }
@@ -2340,12 +2470,12 @@
     current.locked = true;
     current.selected = null;
     playSound('wrong');
-    // Revelar liquida o rating da estreia na hora, sem esperar a
-    // animação terminar (e sem liquidar de novo no finishReveal).
+    // Revelar liquida o rating na hora, sem esperar a animação
+    // terminar (e sem liquidar de novo no finishReveal).
     var wasSettled = current.ratingSettled;
     var delta = settleRating(current.position, false);
     setMessage('👁 Solução revelada — essa conta como falhada. Olha a sequência:' +
-      (!wasSettled && current.isDebut ? ratingNote(delta) : ''));
+      (!wasSettled ? ratingNote(delta) : ''));
     updateActionButtons();
     var step = function () {
       if (!current) return;
@@ -2473,8 +2603,9 @@
     startSession('daily', positions, { dateStr: dateStr, isReplay: isReplay });
     if (isReplay) {
       setMessage('Rejogando ' + formatDayMonth(dateStr) +
-        ' — vale treino: o resultado salvo do dia não muda (o rating só ' +
-        'muda na estreia de cada posição). Faça o lance tático.');
+        ' — vale treino: o resultado salvo do dia não muda, mas o ' +
+        'rating vale a cada apresentação (ganho com teto por posição; ' +
+        'errar derruba). Faça o lance tático.');
     }
     updateFeedbackLink();
   }
@@ -3570,6 +3701,7 @@
         isDebut: current ? current.isDebut : null,
         ratingSettled: current ? current.ratingSettled : null,
         ratingDelta: current ? current.ratingDelta : null,
+        ratingCapped: current ? !!current.ratingCapped : null,
         rating: Math.round(save.rating),
         viewIndex: session.viewIndex,
         reviewing: !!session.reviewing,

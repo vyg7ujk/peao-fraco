@@ -51,9 +51,11 @@ Na primeira visita, um **tutorial jogável de 4 lições** ensina jogando, em po
 
 ## Rating honesto
 
-- **Rating local (provisório)**, estilo Elo (**K = 32** contra a dificuldade da posição), começando em **1000** — e o nome diz tudo: é local, fica no seu navegador, e não se compara com rating de nenhum outro site.
-- Ele **só muda na estreia de cada posição** — a primeira vez que ela vale rating para você, em qualquer modo. Repetir posição conhecida treina velocidade, mas não infla o número: rating que sobe decorando resposta é mentira.
-- A estreia é **liquidada no primeiro evento que decide**: no primeiro lance legal errado, na dica de nível 2 ou ao revelar, conta como derrota na hora; fechando a tática limpa, conta como vitória. O tempo não entra na fórmula.
+- **Rating local (provisório)**, estilo Elo (**K = 32** contra a dificuldade da posição), começando em **1000** e com **piso 100** — e o nome diz tudo: é local, fica no seu navegador, e não se compara com rating de nenhum outro site.
+- **Toda apresentação no Diário e no Ciclo liquida rating uma vez** — posição de estreia ou repetida, tanto faz. Errar uma posição que você já conhecia derruba o rating igual: conhecer e ainda assim errar também é informação. Só o **tutorial** e a **revisão** (voltar/avançar entre posições já apresentadas) não valem rating.
+- Cada apresentação é **liquidada no primeiro evento que decide**: no primeiro lance legal errado, na dica de nível 2 ou ao revelar, conta como derrota na hora; fechando a tática limpa, conta como vitória. O tempo não entra na fórmula.
+- **Repetir não farma:** um livro-razão por posição guarda quanto cada posição já rendeu de rating, com **teto de ganho líquido de +24 por posição**. Acertar sobe só até esse teto — posição que já rendeu o máximo rende pouco ou nada ao acertar de novo. Já a **perda é sempre integral** (só segurada pelo piso 100) e reabre espaço para recuperar até o teto acertando depois. Ou seja: decorar a resposta não infla o número, mas errar sempre derruba.
+- Quem já tinha save antigo não é punido nem premiado na troca de regra: posições já vistas entram no livro-razão com **+12 líquido inicial** (metade do teto).
 - O progresso inteiro fica no navegador (localStorage): sem conta, sem cadastro, sem servidor, sem streak punitivo e sem notificação cobrando volta.
 
 ## Conquistas
