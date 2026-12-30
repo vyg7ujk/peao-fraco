@@ -62,6 +62,18 @@
  *     anterior:", durante a posição seguinte — limpa no primeiro
  *     gesto do jogador nela (tentativa de lance, dica ou revelar) —
  *     e pode ficar junto do resultado no fim do conjunto.
+ *   - Barra da posição: #turnIndicator/#objectiveText em cima do
+ *     tabuleiro (vez = lado a mover, símbolo + texto; objetivo
+ *     derivado do tema, sem revelar a solução) e, embaixo, voltar/
+ *     avançar (#btnPrevPosition/#btnForwardPosition), rating +
+ *     #ratingDelta (última variação liquidada) e dica. Voltar revisita
+ *     posições já apresentadas em modo revisão somente leitura
+ *     (posição inicial + explicação/solução, sem rating/tempo/save);
+ *     a posição da fronteira em andamento fica preservada e é
+ *     restaurada ao avançar de volta. Na fronteira aberta, avançar
+ *     fica desabilitado; na fronteira resolvida/revelada aguardando,
+ *     avançar equivale ao Próxima. Navegação trava durante
+ *     celebração, resposta do adversário, promoção e sessão encerrada.
  *   - Sem dependências e sem build: funciona em file:// e no GitHub Pages.
  */
 (function () {
@@ -1013,6 +1025,8 @@
   var promotionPending = null; // {from, to} aguardando escolha no diálogo
   var carriedExplanation = ''; // explicação+rating da posição anterior,
                                // visível na seguinte até o 1º gesto nela
+  var lastRatingDelta = null;  // última variação de rating LIQUIDADA
+                               // (null = nenhuma ainda; repetida não apaga)
 
   function later(fn, ms) {
     var id = setTimeout(function () {
@@ -1047,7 +1061,16 @@
       dateStr: null,
       isReplay: false,
       cycleNumber: 0,
-      newAchievements: []
+      newAchievements: [],
+      // Navegação voltar/avançar: index é a FRONTEIRA (posição atual
+      // do conjunto); viewIndex é a exibida. reviewing=true quando
+      // viewIndex < index, com a fronteira preservada em
+      // frontierCurrent/frontierUi p/ restaurar intacta ao voltar.
+      viewIndex: 0,
+      reviewing: false,
+      frontierCurrent: null,
+      frontierUi: null,
+      reviewInfo: {}          // índice -> {explanation} p/ revisão
     };
     if (extra) {
       for (var k in extra) s[k] = extra[k];
@@ -1058,6 +1081,22 @@
   function currentPosition() {
     if (!session || session.index >= session.positions.length) return null;
     return session.positions[session.index];
+  }
+
+  // Posição EXIBIDA (revisão pode mostrar uma anterior à fronteira).
+  function displayedPosition() {
+    if (!session) return null;
+    var idx = session.reviewing ? session.viewIndex : session.index;
+    return session.positions[idx] || null;
+  }
+
+  function isReviewing() { return !!session && !!session.reviewing; }
+
+  // A posição da fronteira, mesmo durante a revisão (current vira a
+  // pseudo-posição de revisão somente leitura).
+  function frontierCurrent() {
+    if (!session) return current;
+    return session.reviewing ? session.frontierCurrent : current;
   }
 
   /* ------------------------------------------------------------------ */
@@ -1280,9 +1319,86 @@
     if (el) el.textContent = text;
   }
 
+  // Objetivo derivado SÓ do tema (nunca revela o lance da solução).
+  function objectiveText(position) {
+    var theme = String((position && position.theme) || '').trim();
+    var lower = theme.toLowerCase();
+    if (lower.indexOf('tutorial') === 0) {
+      // Tutorial: o próprio tema, sem o prefixo "Tutorial — ".
+      var rest = theme.replace(/^tutorial\s*[—–-]\s*/i, '').trim();
+      return 'Objetivo: ' + (rest || 'faça o lance tático');
+    }
+    var mateIn = lower.match(/mate em (\d+)/);
+    if (mateIn) return 'Objetivo: dê mate em ' + mateIn[1];
+    if (lower.indexOf('mate de corredor') !== -1) {
+      return 'Objetivo: mate na última fileira';
+    }
+    if (lower.indexOf('garfo') !== -1) {
+      return 'Objetivo: garfo de cavalo — ganhe material';
+    }
+    if (lower.indexOf('espeto') !== -1) {
+      return 'Objetivo: espeto — ganhe material';
+    }
+    if (lower.indexOf('cravad') !== -1) {
+      return 'Objetivo: explore a peça cravada';
+    }
+    if (lower.indexOf('pendurada') !== -1) {
+      return 'Objetivo: capture a peça pendurada';
+    }
+    if (lower.indexOf('peão fraco') !== -1 ||
+        lower.indexOf('torre fraca') !== -1) {
+      return 'Objetivo: puna a fraqueza';
+    }
+    if (lower.indexOf('rei exposto') !== -1) {
+      return 'Objetivo: explore o rei exposto';
+    }
+    if (lower.indexOf('promoção') !== -1) {
+      return 'Objetivo: promova o peão';
+    }
+    return 'Objetivo: faça o lance tático';
+  }
+
+  // Vez (lado a mover) + objetivo, em cima do tabuleiro. Símbolo +
+  // texto, nunca só cor: ● brancas / ○ pretas. Atualiza ao apresentar
+  // e sempre que a vez muda de verdade (lance do jogador, resposta do
+  // adversário, resolução/revelação, entrar/sair da revisão).
+  function updateTurnObjective() {
+    var turnEl = $('turnIndicator');
+    var objectiveEl = $('objectiveText');
+    if (!current) {
+      if (turnEl) turnEl.textContent = '';
+      if (objectiveEl) objectiveEl.textContent = '';
+      return;
+    }
+    var color = current.state ? current.state.turn : current.playerColor;
+    if (turnEl) {
+      turnEl.textContent = color === 'w'
+        ? '● Vez das brancas' : '○ Vez das pretas';
+    }
+    if (objectiveEl) objectiveEl.textContent = objectiveText(current.position);
+  }
+
   function updateRatingDisplay() {
     var el = $('ratingValue');
     if (el) el.textContent = Math.round(save.rating);
+    var deltaEl = $('ratingDelta');
+    if (deltaEl) {
+      if (lastRatingDelta === null) {
+        deltaEl.textContent = '—';
+      } else if (lastRatingDelta > 0) {
+        deltaEl.textContent = '+' + lastRatingDelta;
+      } else if (lastRatingDelta < 0) {
+        deltaEl.textContent = '−' + Math.abs(lastRatingDelta);
+      } else {
+        deltaEl.textContent = '±0';
+      }
+      if (deltaEl.classList) {
+        deltaEl.classList.toggle('delta-up',
+          lastRatingDelta !== null && lastRatingDelta > 0);
+        deltaEl.classList.toggle('delta-down',
+          lastRatingDelta !== null && lastRatingDelta < 0);
+      }
+    }
   }
 
   function updateHud() {
@@ -1298,9 +1414,12 @@
         'Tutorial';
     }
     if (progressEl) {
-      progressEl.textContent = 'Posição ' +
-        Math.min(session.index + 1, session.positions.length) +
-        ' de ' + session.positions.length;
+      progressEl.textContent = session.reviewing
+        ? 'Posição ' + (session.viewIndex + 1) + ' de ' +
+          session.positions.length + ' (revisão)'
+        : 'Posição ' +
+          Math.min(session.index + 1, session.positions.length) +
+          ' de ' + session.positions.length;
     }
     if (scoreEl) {
       scoreEl.textContent = '✓ ' + session.cleanCount + ' limpas · ' +
@@ -1316,6 +1435,7 @@
   function accumulateClock(now) {
     if (!session) return;
     var counting = session.clockStarted && !session.finished &&
+      !session.reviewing &&
       !!current && !current.done && !document.hidden;
     if (counting) session.activeMs += Math.max(0, now - session.lastTickAt);
     session.lastTickAt = now;
@@ -1351,17 +1471,46 @@
   // avanço é manual (solução revelada ou posição quebrada): posição
   // resolvida pelo jogador avança sozinha, sem mostrar/focar o botão.
   // Com o diálogo de promoção aberto, os três ficam travados.
+  // Navegação voltar/avançar pode agir agora? Trava durante
+  // celebração do avanço automático, resposta do adversário (e
+  // animação de revelar — todos são frontier.locked), diálogo de
+  // promoção e sessão encerrada.
+  function navigationBlocked() {
+    var frontier = frontierCurrent();
+    return !session || session.finished || !frontier ||
+      !!promotionPending || !!frontier.locked ||
+      !!frontier.autoAdvancePending;
+  }
+
+  function canGoPrev() {
+    return !navigationBlocked() && session.viewIndex > 0;
+  }
+
+  function canGoForward() {
+    if (navigationBlocked()) return false;
+    if (session.reviewing) return true; // volta em direção à fronteira
+    // Na fronteira: só avança se ela já fechou aguardando (equivale
+    // ao Próxima); posição aberta não se pula sem resolver/revelar.
+    var frontier = frontierCurrent();
+    return !!frontier && !!frontier.done && !frontier.autoAdvancePending;
+  }
+
   function updateActionButtons() {
     var open = !!current && !current.done && !current.locked &&
-      !!session && !session.finished && !promotionPending;
+      !!session && !session.finished && !promotionPending &&
+      !isReviewing();
     var hint = $('btnHint');
     var reveal = $('btnReveal');
     var next = $('btnNext');
     if (hint) hint.disabled = !open;
     if (reveal) reveal.disabled = !open;
+    var prev = $('btnPrevPosition');
+    if (prev) prev.disabled = !canGoPrev();
+    var forward = $('btnForwardPosition');
+    if (forward) forward.disabled = !canGoForward();
     if (next) {
       var show = !!current && current.done && !current.autoAdvancePending &&
-        !!session && !session.finished;
+        !!session && !session.finished && !isReviewing();
       next.hidden = !show;
       next.disabled = !show || !!promotionPending;
       if (show) {
@@ -1394,7 +1543,8 @@
   // limpa (vitória). Devolve a variação; chamadas seguintes devolvem
   // a mesma variação sem liquidar de novo. Não-estreia devolve null.
   function settleRating(position, clean) {
-    if (!session || session.mode === 'tutorial' || !current) return null;
+    if (!session || session.mode === 'tutorial' || !current ||
+        session.reviewing) return null;
     if (current.ratingSettled) return current.ratingDelta;
     current.ratingSettled = true;
     if (!current.isDebut) {
@@ -1408,6 +1558,10 @@
     save.rating = Math.max(RATING_FLOOR,
       Math.round(save.rating + RATING_K * ((clean ? 1 : 0) - expected)));
     current.ratingDelta = save.rating - before;
+    // Última variação liquidada p/ o #ratingDelta. Só aqui (liquidação
+    // de verdade, estreia, uma vez): posição repetida devolve null
+    // acima e NÃO apaga a última variação mostrada.
+    lastRatingDelta = current.ratingDelta;
     updateRatingDisplay();
     checkRatingAchievements();
     persist(); // liquidado e salvo na hora, mesmo se abandonar a posição
@@ -1499,6 +1653,13 @@
 
   function presentPosition() {
     setSolvedCelebration(false); // posição nova nunca herda a celebração
+    // Apresentar é sempre na fronteira: sai de qualquer revisão.
+    if (session) {
+      session.reviewing = false;
+      session.viewIndex = session.index;
+      session.frontierCurrent = null;
+      session.frontierUi = null;
+    }
     var position = currentPosition();
     if (!position) { finishSession(); return; }
     var state = stateFromPosition(position);
@@ -1567,11 +1728,15 @@
       setMessage('⚠ Essa posição (' + position.id + ') veio quebrada no ' +
         'banco e foi pulada. Se puder, avise pelo link de feedback.');
       recordResult(false, false, true);
+      session.reviewInfo[session.index] = {
+        explanation: explanationText()
+      };
       // A explicação carregada fica na tela nesta posição quebrada,
       // mas não vaza p/ a seguinte: a "anterior" dela é esta, que
       // não tem explicação própria.
       carriedExplanation = '';
     }
+    updateTurnObjective();
     updateHud();
     updateActionButtons();
     updateFeedbackLink();
@@ -1603,7 +1768,8 @@
   // no fim do conjunto.
   function advance(autoAdvance) {
     if (promotionPending) return;
-    if (!session || session.finished || !current || !current.done) return;
+    if (!session || session.finished || !current || !current.done ||
+        session.reviewing) return;
     var refocus = !autoAdvance || autoAdvanceShouldRefocus();
     // "Tá pouco, sofre mais": falhou 3 seguidas e continuou jogando.
     if (session.pendingSuffer && session.mode !== 'tutorial') {
@@ -1625,6 +1791,134 @@
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Navegação voltar/avançar entre posições do conjunto                 */
+  /* ------------------------------------------------------------------ */
+
+  // Revisão somente leitura de uma posição já apresentada: tabuleiro
+  // na posição INICIAL dela, explicação/solução visível, dica/revelar
+  // travados (pseudo-posição done+locked + reviewing), sem valer
+  // rating e sem tocar resultados/tempo/save. Textos curtos (uma
+  // linha) p/ não empurrar o tabuleiro p/ fora da primeira tela.
+  function showReview() {
+    var position = session.positions[session.viewIndex];
+    if (!position) return;
+    var state = stateFromPosition(position);
+    current = {
+      position: position,
+      state: state,
+      playerColor: state.turn,
+      ply: 0,
+      selected: null,
+      lastMove: null,
+      flash: null,
+      history: [],
+      failed: false,
+      wrongCount: 0,
+      hintLevel: 0,
+      hintCost: false,
+      revealed: true,
+      hasRendered: true, // sem animação de entrada na revisão
+      isDebut: false,
+      legalMoveMade: true,
+      ratingSettled: true,
+      ratingDelta: null,
+      done: true,
+      locked: true,
+      autoAdvancePending: false
+    };
+    // Lista de lances = solução inteira (a explicação já a traz).
+    var walk = stateFromPosition(position);
+    for (var i = 0; i < position.solution.length; i++) {
+      var mv = findLegalMove(walk, position.solution[i]);
+      if (!mv) break;
+      current.history.push(moveNotation(walk, mv));
+      walk = applyMove(walk, mv);
+    }
+    orientation = current.playerColor;
+    buildBoard();
+    var firstUci = String(position.solution[0] || '');
+    cursorSq = squares[firstUci.slice(0, 2)] ? firstUci.slice(0, 2) : 'e4';
+    renderBoard();
+    renderMoveList();
+    var info = session.reviewInfo[session.viewIndex];
+    setMessage('Revisão ' + (session.viewIndex + 1) + '/' +
+      session.positions.length + ' — não vale rating.');
+    setExplanation(info && info.explanation
+      ? info.explanation : explanationText());
+    setCaption('Revisão — posição ' + (session.viewIndex + 1) + ' de ' +
+      session.positions.length + ' (somente leitura).');
+    updateTurnObjective();
+    updateHud();
+    updateActionButtons();
+    updateFeedbackLink();
+  }
+
+  // Volta à fronteira restaurando a posição em andamento EXATAMENTE
+  // como estava (estado, ply, erros, dica, histórico, rating
+  // liquidado ou não, mensagem/explicação/cursor).
+  function restoreFrontier() {
+    current = session.frontierCurrent;
+    var ui = session.frontierUi || {};
+    session.reviewing = false;
+    session.viewIndex = session.index;
+    session.frontierCurrent = null;
+    session.frontierUi = null;
+    carriedExplanation = ui.carriedExplanation || '';
+    if (!current) { presentPosition(); return; }
+    orientation = current.playerColor;
+    buildBoard();
+    cursorSq = squares[ui.cursorSq] ? ui.cursorSq : cursorSq;
+    renderBoard();
+    renderMoveList();
+    setMessage(ui.message || '');
+    setExplanation(ui.explanation || '');
+    if (ui.caption) setCaption(ui.caption);
+    session.lastTickAt = nowMs(); // tempo de revisão não conta
+    updateTurnObjective();
+    updateHud();
+    updateActionButtons();
+    updateFeedbackLink();
+  }
+
+  function goPrevPosition() {
+    if (!canGoPrev()) return;
+    accumulateClock(nowMs()); // banca o tempo até aqui; revisão não conta
+    if (!session.reviewing) {
+      // Preserva a fronteira em andamento antes de sair dela.
+      if (current) current.flash = null; // flash é transitório visual
+      session.frontierCurrent = current;
+      var msgEl = $('message');
+      var expEl = $('explanation');
+      var capEl = $('boardCaption');
+      session.frontierUi = {
+        message: msgEl ? msgEl.textContent : '',
+        explanation: expEl ? expEl.textContent : '',
+        caption: capEl ? capEl.textContent : '',
+        carriedExplanation: carriedExplanation,
+        cursorSq: cursorSq
+      };
+      carriedExplanation = '';
+      session.reviewing = true;
+      session.viewIndex = session.index - 1;
+    } else {
+      session.viewIndex -= 1;
+    }
+    showReview();
+  }
+
+  function goForwardPosition() {
+    if (!canGoForward()) return;
+    if (session.reviewing) {
+      session.viewIndex += 1;
+      if (session.viewIndex >= session.index) restoreFrontier();
+      else showReview();
+      return;
+    }
+    // Fronteira resolvida/revelada aguardando: avançar = Próxima.
+    advance(false);
+  }
+
   // Avanço automático ao resolver: celebração breve (mensagem/explicação
   // visíveis, classe solved-celebration no #board) e advance(true)
   // sozinho — próxima posição, resultado no fim do Diário/Ciclo
@@ -1643,7 +1937,7 @@
   // do diálogo ou travar a posição.
   function scheduleAutoAdvance() {
     if (!session || session.finished || !current || !current.done ||
-        current.autoAdvancePending) return;
+        current.autoAdvancePending || session.reviewing) return;
     current.autoAdvancePending = true;
     setSolvedCelebration(true);
     var scheduledSession = session;
@@ -1692,7 +1986,8 @@
 
   // Tentativa de lance do jogador. promotionChoice: 'q'|'r'|'b'|'n'|null.
   function attemptMove(from, to, promotionChoice) {
-    if (!session || session.finished || !current || current.done || current.locked) {
+    if (!session || session.finished || !current || current.done ||
+        current.locked || session.reviewing) {
       return;
     }
     // Diálogo de promoção aberto trava seleção/lance; a escolha dele
@@ -1856,6 +2151,7 @@
     renderBoardAnimated(move);
     renderMoveList();
     playSound('correct');
+    updateTurnObjective(); // a vez passou p/ o adversário
 
     if (current.ply >= current.position.solution.length) {
       resolvePosition();
@@ -1863,7 +2159,7 @@
     }
     setMessage('✓ Isso! ' + notation + '. Ele responde…');
     current.locked = true;
-    updateActionButtons();
+    updateActionButtons(); // resposta do adversário: navegação travada
     later(function () {
       if (!current || current.done) return;
       var reply = findLegalMove(current.state, expectedUci());
@@ -1888,6 +2184,7 @@
       }
       setMessage('Ele respondeu ' + replyNotation +
         '. Sua vez de novo: ache a continuação da tática.');
+      updateTurnObjective(); // a vez voltou p/ o jogador
       updateActionButtons();
       setCursor(cursorSq, false);
     }, OPPONENT_DELAY_MS);
@@ -1981,6 +2278,10 @@
     // seguinte rotulada "Posição anterior:" (presentPosition), com a
     // variação de rating junto, até o primeiro gesto do jogador nela.
     carriedExplanation = explanation + (note ? ' ' + note : '');
+    session.reviewInfo[session.index] = {
+      explanation: carriedExplanation
+    };
+    updateTurnObjective();
     renderBoard();
     updateHud();
     updateFeedbackLink();
@@ -1996,7 +2297,7 @@
   // recorde, sem encerrar a posição). Avisa nas duas mensagens.
   function useHint() {
     if (!session || session.finished || !current || current.done ||
-        current.locked || promotionPending) return;
+        current.locked || promotionPending || session.reviewing) return;
     clearCarriedExplanation(); // dica é 1º gesto: limpa a anterior
     startClockIfNeeded();
     current.hintLevel += 1;
@@ -2031,7 +2332,7 @@
   // Revelar: anima a solução restante lance a lance e conta como falha.
   function revealSolution() {
     if (!session || session.finished || !current || current.done ||
-        current.locked || promotionPending) return;
+        current.locked || promotionPending || session.reviewing) return;
     clearCarriedExplanation(); // revelar é 1º gesto: limpa a anterior
     startClockIfNeeded();
     current.failed = true;
@@ -2062,6 +2363,7 @@
       renderBoardAnimated(move);
       renderMoveList();
       playSound('click');
+      updateTurnObjective();
       later(step, REVEAL_STEP_MS);
     };
     later(step, 350);
@@ -2083,6 +2385,10 @@
     // Igual ao resolver: fica visível rotulada na posição seguinte
     // (avanço manual pelo Próxima), com o rating, até o 1º gesto nela.
     carriedExplanation = explanation + (note.trim() ? ' ' + note.trim() : '');
+    session.reviewInfo[session.index] = {
+      explanation: carriedExplanation
+    };
+    updateTurnObjective();
     renderBoard();
     updateHud();
     updateActionButtons();
@@ -2115,6 +2421,8 @@
     // (counting exige !done), só fecha o lastTickAt.
     accumulateClock(nowMs());
     session.finished = true;
+    session.reviewing = false;
+    session.viewIndex = session.index;
     clearTimers();
     if (session.pendingSuffer) {
       session.pendingSuffer = false;
@@ -2665,7 +2973,7 @@
     if (!link) return;
     var mode = session ? session.mode : 'tutorial';
     var modeLabel = mode === 'daily' ? 'diário' : mode === 'cycle' ? 'ciclo' : 'tutorial';
-    var position = currentPosition();
+    var position = displayedPosition();
     var title = '[Feedback] Peão Fraco' +
       (position && position.id ? ' — posição ' + position.id : '');
     var body = 'O que aconteceu:\n\n' +
@@ -2743,7 +3051,8 @@
 
   function canPlay() {
     return !!session && !session.finished && !!current &&
-      !current.done && !current.locked && !promotionPending;
+      !current.done && !current.locked && !promotionPending &&
+      !session.reviewing;
   }
 
   function selectSquare(sq) {
@@ -3153,6 +3462,20 @@
       advance();
     });
 
+    // Voltar/avançar: botões de verdade (foco/Enter/Espaço nativos);
+    // o onKeyDown global só age no tabuleiro/body, então setas/WASD
+    // do tabuleiro e o teclado dos botões não se atropelam.
+    var btnPrev = $('btnPrevPosition');
+    if (btnPrev) btnPrev.addEventListener('click', function () {
+      playSound('click');
+      goPrevPosition();
+    });
+    var btnForward = $('btnForwardPosition');
+    if (btnForward) btnForward.addEventListener('click', function () {
+      playSound('click');
+      goForwardPosition();
+    });
+
     var dialog = $('promotionDialog');
     if (dialog) {
       var choices = dialog.querySelectorAll
@@ -3190,7 +3513,8 @@
 
   function init() {
     bindControls();
-    updateRatingDisplay();
+    updateRatingDisplay(); // #ratingDelta começa em "—"
+    updateActionButtons();
     checkRatingAchievements();
     renderAchievements();
     renderDailyArchive(todayKey());
@@ -3247,6 +3571,13 @@
         ratingSettled: current ? current.ratingSettled : null,
         ratingDelta: current ? current.ratingDelta : null,
         rating: Math.round(save.rating),
+        viewIndex: session.viewIndex,
+        reviewing: !!session.reviewing,
+        lastRatingDelta: lastRatingDelta,
+        turn: current && current.state ? current.state.turn : null,
+        objective: current ? objectiveText(current.position) : null,
+        wrongCount: current ? current.wrongCount : null,
+        history: current ? current.history.slice() : null,
         dateStr: session.dateStr,
         cycleNumber: session.cycleNumber
       };
@@ -3269,6 +3600,9 @@
       useHint: useHint,
       revealSolution: revealSolution,
       advance: advance,
+      goPrevPosition: goPrevPosition,
+      goForwardPosition: goForwardPosition,
+      objectiveText: objectiveText,
       squareFromPoint: squareFromPoint,
       promotionOpen: promotionOpen,
       tutorialOpen: tutorialOpen,

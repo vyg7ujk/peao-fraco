@@ -3,6 +3,11 @@
    escura e latão. PC primeiro; celular como bônus.
    Nunca depender só de cor: padrão nas casas, letra nas peças,
    ícones ✓ / ✕ / ! nos estados.
+   Layout de página de puzzles (identidade própria, sem copiar
+   terceiros): barra superior simples, tabuleiro grande à
+   esquerda (vez/objetivo em cima; navegação com rating,
+   feedback e ações da solução embaixo) e painel lateral à
+   direita (modos, HUD, lances, resultado, conquistas).
    Reforma do lance tático: o jogador seleciona a peça e faz o
    lance (clique ou arrastar). Estados na seção final
    "Lance tático"; só ficam classes que o HTML/JS atual emite
@@ -44,6 +49,51 @@
   --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
   --font-ui: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+
+  /* Primeira tela sem rolagem no PC — contas de altura
+     (revisor + testador): legenda SEMPRE 2 linhas reservadas
+     (64 chars do Diário quebram em notebook: margem 5 +
+     2×18,2 = 41,4 ≈ 42px) e .board-head com altura para
+     objetivo de 2 linhas (39,2 + padding/borda ≈ 55–56px);
+     feedback com altura real (mensagem 2 linhas + ações +
+     explicação visível, não os 110–128px antigos) e folga
+     de segurança de 6px — nunca conta zerada.
+     Compacto (notebook baixo) até 800px de altura; de 800 a
+     920px o chrome cresce LINEARMENTE até o normal (soma das
+     inclinações = 64/120 ≈ 0,53 < 1): janela mais alta nunca
+     dá tabuleiro menor, sem o penhasco 760/761px antigo.
+     Estilos discretos compactos valem até 920px, quando as
+     alturas já são as normais e a troca não estoura nada.
+       compacto ≤800: topbar 42 + layout 6 + head 50 + vãos
+         12 + nav 54 + feedback 132 + rodapé 0 (reservado na
+         transição) + legenda 42 + folga 6 = 344px
+       normal ≥920: 48 + 10 + 56 + 18 + 60 + 144 + 24 + 42
+         + 6 = 408px
+     Largura: moldura = 100vw − 388px (painel 320 + gap 20 +
+     padding do layout 48). Ex.: 1920×1080 → moldura 672px
+     (tabuleiro 646, casa 80,8); 1440×900 → 502 (476/59,5);
+     1366×768 → 424 (398/49,8); 1366×700 → 356 (330/41,3);
+     1066×1200 → 678 pela largura (652/81,5). Dica de teclado
+     só ≥1192px (moldura no teto 754 + dica 24 + vão 6). */
+  --h-topbar: clamp(42px, calc(42px + (100dvh - 800px) * 0.05), 48px);
+  --h-head: clamp(50px, calc(50px + (100dvh - 800px) * 0.05), 56px);
+  --h-nav: clamp(54px, calc(54px + (100dvh - 800px) * 0.05), 60px);
+  --h-feedback: clamp(132px, calc(132px + (100dvh - 800px) * 0.1), 144px);
+  --h-footer: clamp(0px, calc((100dvh - 800px) * 0.2), 24px);
+  --layout-pad-y: clamp(3px, calc(3px + (100dvh - 800px) * 0.0167), 5px);
+  --col-gap: clamp(4px, calc(4px + (100dvh - 800px) * 0.0167), 6px);
+  --head-pad-y: 6px;
+  --nav-pad: 6px;
+  --chrome-reserve: calc(
+    var(--h-topbar) + (var(--layout-pad-y) * 2) + var(--h-head) +
+    (var(--col-gap) * 3) + var(--h-nav) + var(--h-feedback) +
+    var(--h-footer) + 42px + 6px
+  );
+  --board-w: clamp(
+    300px,
+    min(754px, calc(100dvh - var(--chrome-reserve)), calc(100vw - 388px)),
+    754px
+  );
 }
 
 * {
@@ -87,17 +137,20 @@ body {
 }
 
 /* ============================================================
-   Topbar
+   Topbar — barra superior simples: marca à esquerda, ações à
+   direita. O rating mora na barra de navegação sob o
+   tabuleiro (.rating-inline, na coluna do tabuleiro).
    ============================================================ */
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px 20px;
   flex-wrap: wrap;
-  max-width: 1240px;
+  max-width: 1280px;
+  min-height: var(--h-topbar);
   margin: 0 auto;
-  padding: 18px 28px 6px;
+  padding: 2px 24px;
 }
 
 .brand {
@@ -109,9 +162,9 @@ body {
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  font-size: 32px;
+  width: 40px;
+  height: 40px;
+  font-size: 24px;
   line-height: 1;
   color: var(--brass-bright);
   background:
@@ -125,7 +178,7 @@ body {
 .brand-text h1 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(28px, 3.4vw, 38px);
+  font-size: 23px;
   font-weight: 700;
   letter-spacing: 0.01em;
   line-height: 1.05;
@@ -133,8 +186,8 @@ body {
 }
 
 .tagline {
-  margin: 2px 0 0;
-  font-size: 13.5px;
+  margin: 0;
+  font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--muted);
 }
@@ -142,35 +195,12 @@ body {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.rating {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 16px;
-  background: linear-gradient(160deg, var(--surface-2), var(--surface));
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  box-shadow: var(--shadow-panel);
-}
-
-.rating-label {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--ink-soft);
-  white-space: nowrap;
-}
-
-#ratingValue {
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--brass-bright);
-  font-variant-numeric: tabular-nums;
+.topbar-actions button {
+  min-height: 44px;
 }
 
 /* ---------- Botões (base) ---------- */
@@ -264,35 +294,280 @@ button:disabled {
 }
 
 /* ============================================================
-   Layout — PC: coluna de controle + tabuleiro grande
+   Layout — PC: tabuleiro grande à esquerda + painel à direita
+   (DOM na mesma ordem: .board-column, depois .side-column).
    ============================================================ */
 .layout {
   display: grid;
-  /* Coluna do tabuleiro = moldura inteira (border-box): #board
-     (640–720px) + 2×16px de padding + 2×1px de borda da moldura
-     = 674–754px. O tabuleiro em si, nunca a moldura, é quem
-     fica ≥640px no PC. */
-  grid-template-columns: minmax(300px, 340px) minmax(674px, 754px);
-  gap: 24px;
+  /* Coluna do tabuleiro = moldura inteira (--board-w, contas
+     no :root): tabuleiro = moldura − 26px (padding+borda).
+     Painel: 320–380px, com rolagem própria. */
+  grid-template-columns: var(--board-w) minmax(320px, 380px);
+  gap: 20px;
   justify-content: center;
-  align-items: start;
-  max-width: 1240px;
+  align-items: stretch;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 24px 8px;
+  padding: var(--layout-pad-y) 24px;
 }
 
+/* Painel lateral: modos, HUD, lances, resultado e conquistas
+   empilhados (rating/feedback/ações moram na coluna do
+   tabuleiro). No PC ele tem rolagem própria (media abaixo):
+   a página não rola, só o painel. */
 .side-column {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
+  min-height: 0;
 }
 
 .board-column {
   display: flex;
   flex-direction: column;
   align-items: center;
+  align-self: start;
+  gap: var(--col-gap);
   min-width: 0;
+}
+
+/* PC sem rolagem da página: topbar e rodapé fixos na altura
+   reservada, layout com o resto da janela, painel lateral
+   rolando por dentro. A coluna do tabuleiro cabe inteira
+   porque a largura da moldura desconta todo o chrome
+   (--chrome-reserve). */
+@media (min-width: 1066px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .topbar,
+  footer {
+    flex: none;
+    width: 100%;
+  }
+
+  .topbar {
+    height: var(--h-topbar);
+  }
+
+  footer {
+    height: var(--h-footer);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .side-column {
+    max-height: 100%;
+    overflow-y: auto;
+    padding-right: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--brass-deep) transparent;
+  }
+
+  /* Sem altura sobrando, a dica de teclado sai da primeira
+     tela (continua no tutorial/ajuda); volta quando o
+     tabuleiro já está no teto e sobra espaço. */
+  .keyboard-hint {
+    display: none;
+  }
+}
+
+@media (min-width: 1066px) and (min-height: 1192px) {
+  .keyboard-hint {
+    display: block;
+    height: 24px;
+    line-height: 24px;
+  }
+}
+
+/* Notebook baixo: chrome compacto (rodapé some, barras
+   enxutas) para o tabuleiro não virar miniatura. As ALTURAS
+   são as vars do :root: compactas até 800px e crescendo sem
+   penhasco até o normal em 920px; estes estilos discretos
+   (fontes/paddings menores) valem até 920px, quando as
+   alturas já comportam os tamanhos normais sem estourar. */
+@media (min-width: 1066px) and (max-height: 920px) {
+  :root {
+    --head-pad-y: 4px;
+    --nav-pad: 4px;
+  }
+
+  .tagline {
+    display: none;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    font-size: 20px;
+  }
+
+  .brand-text h1 {
+    font-size: 20px;
+  }
+
+  .topbar-actions button {
+    min-height: 38px;
+    padding: 6px 12px;
+  }
+
+  #btnHelp {
+    width: 38px;
+    height: 38px;
+  }
+
+  .board-head {
+    padding-inline: 12px;
+  }
+
+  #turnIndicator {
+    font-size: 14px;
+    padding: 4px 10px;
+  }
+
+  #objectiveText {
+    font-size: 13.5px;
+  }
+
+  #btnPrevPosition,
+  #btnForwardPosition,
+  #btnHint {
+    min-height: 44px;
+    padding: 7px 12px;
+  }
+
+  /* Rating em 2 linhas garantidas (label / valor+delta):
+     em 1366×768 sobram ~114px e em 1 linha quebrava em 3,
+     vazando da barra de 54px. 13 + 2 + 26 = 41 ≤ 44 úteis. */
+  .rating-inline {
+    min-height: 44px;
+    padding: 2px 8px;
+    row-gap: 1px;
+  }
+
+  .rating-label {
+    flex-basis: 100%;
+    font-size: 10px;
+    line-height: 1.2;
+    letter-spacing: 0.12em;
+  }
+
+  #ratingValue {
+    font-size: 26px;
+  }
+
+  #ratingDelta {
+    min-width: 3em;
+    padding: 2px 7px;
+    font-size: 15px;
+  }
+
+  .feedback {
+    padding: 8px 14px;
+    row-gap: 4px;
+  }
+
+  #message {
+    font-size: 18px;
+  }
+
+  .solution-actions,
+  .solution-actions button {
+    min-height: 42px;
+  }
+
+  footer {
+    display: none;
+  }
+}
+
+/* Moldura estreita (altura ≤740px no PC: moldura ≤396px):
+   botões+vãos ~295px deixavam ~51px para o rating em
+   1366×700 e ele quebrava em 3 linhas, vazando ~25px sobre
+   o feedback. Sem mudar a altura da nav (chrome intacto):
+   botões enxutos (fonte 14, padding 8, vão 6 → ~240px) e
+   rating empilhado valor/delta, label só para leitor de
+   tela. Conta 1366×700: nav útil 346 − botões/vãos ~240 =
+   ~106 para o rating (precisa ~58: valor 19px ou delta
+   +123 a 12,5px); altura 19 + delta 18,8 + padding/borda
+   4 ≈ 42 ≤ 44 úteis (alto contraste: 43). */
+@media (min-width: 1066px) and (min-height: 646px) and (max-height: 740px) {
+  .board-nav {
+    gap: 6px;
+  }
+
+  #btnPrevPosition,
+  #btnForwardPosition,
+  #btnHint {
+    min-height: 44px;
+    padding: 7px 8px;
+    font-size: 14px;
+  }
+
+  .rating-inline {
+    position: relative;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: 0;
+    padding: 1px 6px;
+  }
+
+  /* Label sai da tela, fica para leitor de tela. */
+  .rating-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  #ratingValue {
+    font-size: 19px;
+  }
+
+  #ratingDelta {
+    min-width: 3.2em;
+    padding: 1px 5px;
+    font-size: 12.5px;
+    line-height: 1.1;
+  }
+}
+
+/* Janela baixíssima (zoom forte incluso): melhor rolar a
+   página com tabuleiro jogável do que prender tudo numa
+   miniatura cortada. Breakpoint 645px: piso da moldura
+   300 + chrome compacto 344 = 644 — abaixo disso a página
+   fixa (overflow:hidden) cortava o feedback; em 646px a
+   moldura já é 302 e cabe sem rolar. */
+@media (min-width: 1066px) and (max-height: 645px) {
+  :root {
+    --board-w: min(754px, calc(100vw - 388px));
+  }
+
+  body {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .side-column {
+    max-height: none;
+    overflow-y: visible;
+  }
 }
 
 /* ---------- Abas de modo ---------- */
@@ -334,7 +609,7 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-panel);
-  padding: 18px 20px;
+  padding: 16px 18px;
   animation: panel-in 0.35s ease both;
 }
 
@@ -572,8 +847,8 @@ select:hover {
    Tabuleiro — o mecanismo, grande e visível ao abrir
    ============================================================ */
 #boardWrap {
-  width: min(754px, 100%);
-  padding: 16px;
+  width: 100%;
+  padding: 12px;
   background:
     linear-gradient(145deg, rgba(230, 200, 126, 0.14), transparent 42%),
     repeating-linear-gradient(93deg, #3a2b1c 0 46px, #34271a 46px 92px, #3d2e1f 92px 138px),
@@ -677,14 +952,12 @@ select:hover {
   /* Sem animação por padrão: o JS re-renderiza as peças a cada
      lance e animar sempre = piscar a cada render. A entrada só
      anima quando o JS marca (.piece-enter na peça, na primeira
-     renderização da posição; .entering/.piece-in são aliases
-     aceitos). Anima o svg, não o wrapper: nunca briga com o
+     renderização da posição). Anima o svg, não o wrapper:
+     nunca briga com o
      translate(-50%,-50%) da peça arrastada. */
 }
 
 /* Entrada marcada pelo JS (.piece-enter é o nome que ele emite) */
-.entering .piece svg,
-.entering .square > svg,
 .piece.piece-enter svg,
 .piece-enter > svg,
 .piece.piece-in svg,
@@ -816,48 +1089,349 @@ select:hover {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
+/* Legenda com altura FIXA de 2 linhas (41,4px com a margem,
+   reservados no --chrome-reserve): os 64 chars do Diário
+   quebram em notebook e nunca empurram o feedback para fora
+   da primeira tela; texto maior que 2 linhas trunca com
+   reticências em vez de estourar a moldura. */
 #boardCaption {
-  margin: 12px 4px 0;
-  min-height: 1.4em;
+  margin: 5px 4px 0;
+  height: 2.6em;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
   text-align: center;
   font-family: var(--font-display);
-  font-size: 16.5px;
+  font-size: 14px;
+  line-height: 1.3;
   font-style: italic;
   color: #d8cba6;
 }
 
-#boardCaption:empty {
-  min-height: 0;
-  margin-top: 4px;
+/* ============================================================
+   Coluna do tabuleiro, nesta ordem: .board-head (vez +
+   objetivo) em cima, #boardWrap, .board-nav (voltar/avançar,
+   rating, dica) embaixo, .feedback (mensagem, explicação,
+   revelar/próxima) e .keyboard-hint. Todas as barras têm a
+   largura da moldura do tabuleiro (754px no máximo, 100% no
+   celular) e alturas mínimas estáveis: texto que muda não
+   empurra o tabuleiro nem o que vem depois.
+   ============================================================ */
+.board-head,
+.board-nav,
+.feedback,
+.keyboard-hint {
+  width: 100%;
 }
 
-/* ---------- Mensagem e explicação ---------- */
-#message {
-  width: min(754px, 100%);
-  min-height: 1.5em;
-  margin: 18px 0 0;
+/* ---------- Barra da vez/objetivo (em cima do tabuleiro) ----------
+   Barra clara de marfim/latão, como placa de clube: a vez à
+   esquerda em selo de feltro escuro (o ●/○ e o texto vêm do
+   JS; aqui é só layout), o objetivo à direita em texto escuro
+   sobre o claro. Altura reservada para objetivo de até 2
+   linhas: a barra não pula quando o texto troca. */
+.board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  height: var(--h-head);
+  padding: var(--head-pad-y) 14px;
+  color: #2a2110;
+  background:
+    radial-gradient(360px 120px at 88% -30%, rgba(201, 164, 92, 0.45), transparent 65%),
+    linear-gradient(165deg, #f2e6c6, #e4d2a4 78%);
+  border: 1px solid var(--brass-deep);
+  border-bottom: 3px solid var(--brass-deep);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel), inset 0 1px 0 rgba(255, 252, 240, 0.8);
+  animation: panel-in 0.35s ease both;
+}
+
+#turnIndicator {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 5px 12px;
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: var(--ink);
+  background: linear-gradient(165deg, var(--felt), #22392a 80%);
+  border: 2px solid var(--brass-deep);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(236, 229, 211, 0.18), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* Sem texto ainda: o selo some, a altura da barra fica. */
+#turnIndicator:empty {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Objetivo nunca some nem empurra: 2 linhas cabem na altura
+   fixa do head (normal 39,2+16=55,2≤56; compacto
+   36,5+12=48,5≤50); além disso, reticências. */
+#objectiveText {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: right;
+  color: #453a20;
+}
+
+#objectiveText:empty {
+  display: none;
+}
+
+/* ---------- Navegação sob o tabuleiro ----------
+   Voltar/avançar tocáveis (≥48px) nas pontas da esquerda, o
+   rating no centro e a dica em destaque à direita. Uma linha
+   no PC; no celular vira grade de duas linhas (abaixo). */
+.board-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  height: var(--h-nav);
+  padding: var(--nav-pad);
+  background: linear-gradient(165deg, var(--surface-2), var(--surface) 75%);
+  border: 1px solid var(--brass-deep);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel), inset 0 3px 0 var(--brass);
+  animation: panel-in 0.35s ease both;
+}
+
+#btnPrevPosition,
+#btnForwardPosition {
+  flex: 0 1 auto;
+  min-height: 46px;
+  padding: 8px 14px;
+  font-size: 15.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border-color: var(--brass-deep);
+}
+
+/* Rating no centro da barra: label pequena, valor grande e o
+   delta com sinal (+/− já vem no texto do JS; a cor de
+   ganho/perda é só reforço, com moldura e fundo próprios). */
+.rating-inline {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 4px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px dashed var(--brass-deep);
+  border-radius: var(--radius-sm);
+}
+
+.rating-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
   text-align: center;
+  color: var(--ink-soft);
+}
+
+#ratingValue {
   font-family: var(--font-display);
-  font-size: clamp(20px, 2.6vw, 25px);
+  font-size: clamp(26px, 3vw, 32px);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--brass-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+#ratingDelta {
+  min-width: 3.4em;
+  padding: 3px 9px;
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--ink-soft);
+  background: rgba(236, 229, 211, 0.08);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ganho/perda: o JS alterna .delta-up/.delta-down (no próprio
+   #ratingDelta ou no .rating-inline). Sinal no texto manda;
+   cor + moldura + fundo só reforçam. */
+#ratingDelta.delta-up,
+.rating-inline.delta-up #ratingDelta {
+  color: #b9e2a4;
+  background: rgba(61, 107, 53, 0.4);
+  border-color: var(--good);
+}
+
+#ratingDelta.delta-down,
+.rating-inline.delta-down #ratingDelta {
+  color: #ffb9a6;
+  background: rgba(124, 51, 37, 0.45);
+  border-color: var(--bad);
+}
+
+/* Sem delta ainda: espaço reservado, sem selo vazio. */
+#ratingDelta:empty {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Dica em destaque: cheia de latão com tracejado escuro e o
+   "?" — diferente dos botões escuros de navegação por forma
+   e preenchimento, nunca só cor. */
+#btnHint {
+  flex: 0 1 auto;
+  min-height: 46px;
+  padding: 8px 18px;
+  font-size: 15.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #221a08;
+  background: linear-gradient(165deg, var(--brass-bright), var(--brass) 55%, #b18e47);
+  border: 2px dashed #221a08;
+  box-shadow: 0 6px 18px rgba(201, 164, 92, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+#btnHint::before {
+  content: "? ";
+  font-weight: 900;
+}
+
+#btnHint:hover {
+  border-color: #221a08;
+  box-shadow: 0 8px 22px rgba(201, 164, 92, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+#btnHint:disabled::before {
+  color: inherit;
+}
+
+/* Foco bem visível nos controles da coluna do tabuleiro */
+.board-nav button:focus-visible,
+.solution-actions button:focus-visible {
+  outline-offset: 3px;
+}
+
+/* ---------- Feedback (mensagem + explicação + solução) ----------
+   Na largura do tabuleiro, embaixo da navegação. Altura
+   fixa (--h-feedback): mensagem, explicação com rolagem
+   interna própria e ações sempre visíveis — texto longo
+   rola dentro da caixa, nunca empurra a página nem esconde
+   o revelar/próxima. */
+.feedback {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  row-gap: 5px;
+  height: var(--h-feedback);
+  padding: 10px 16px;
+  background: linear-gradient(165deg, var(--surface-2), var(--surface) 75%);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--brass);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+}
+
+#message {
+  min-height: 0;
+  max-height: 2.6em;
+  overflow-y: auto;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(19px, 1.6vw, 20px);
   font-weight: 700;
   line-height: 1.3;
   color: var(--ink);
 }
 
 #explanation {
-  width: min(680px, 100%);
-  min-height: 1.55em;
-  margin: 6px 0 0;
-  text-align: center;
-  font-size: 16px;
-  line-height: 1.55;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding-right: 4px;
+  font-size: 15px;
+  line-height: 1.5;
   color: var(--ink-soft);
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass-deep) transparent;
+}
+
+/* Revelar/próxima dividem a linha em metades (a próxima um
+   pouco maior): o "Próxima" aparecer não muda a altura.
+   Símbolo e borda próprios: ◎ duplo, → cheio de latão. */
+.solution-actions {
+  display: flex;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 0;
+}
+
+.solution-actions button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  font-size: 15.5px;
+}
+
+#btnReveal {
+  border: 3px double var(--line);
+}
+
+#btnReveal::before {
+  content: "◎ ";
+  font-weight: 900;
+  color: var(--brass-bright);
+}
+
+#btnReveal:disabled::before {
+  color: inherit;
+}
+
+#btnNext {
+  flex-grow: 1.2;
+  font-size: 16px;
+  color: #221a08;
+  background: linear-gradient(165deg, var(--brass-bright), var(--brass) 55%, #b18e47);
+  border-color: var(--brass-deep);
+  box-shadow: 0 6px 18px rgba(201, 164, 92, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+#btnNext::after {
+  content: " →";
+  font-weight: 900;
+}
+
+#btnNext:hover {
+  border-color: var(--brass-bright);
+  box-shadow: 0 8px 22px rgba(201, 164, 92, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 .keyboard-hint {
-  margin: 18px 0 0;
+  margin: 0;
   text-align: center;
-  font-size: 13.5px;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
 
@@ -877,12 +1451,12 @@ kbd {
 }
 
 /* ---------- Resultado ---------- */
+#resultPanel,
 .result-panel {
-  width: min(754px, 100%);
-  margin-top: 20px;
   border-color: var(--brass-deep);
 }
 
+#resultPanel.visible,
 .result-panel.visible {
   border-width: 2px;
   box-shadow: var(--shadow-panel), inset 0 3px 0 var(--brass);
@@ -918,12 +1492,14 @@ kbd {
 footer {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  max-width: 1240px;
+  max-width: 1280px;
+  min-height: var(--h-footer);
   margin: 0 auto;
-  padding: 26px 28px 30px;
-  font-size: 13.5px;
+  padding: 3px 24px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
@@ -1177,9 +1753,98 @@ body.high-contrast #btnYouAreThis[aria-pressed="true"] {
 
 body.high-contrast .panel,
 body.high-contrast .hud-stat,
-body.high-contrast .rating,
+body.high-contrast .feedback,
 body.high-contrast .tutorial-card {
   border-width: 2px;
+}
+
+/* Barras da coluna do tabuleiro no alto contraste: a placa
+   clara vira branco/preto/amarelo, a navegação preto com
+   moldura branca; sinal do delta continua no texto. */
+body.high-contrast .board-head {
+  /* Borda 2px+4px (normal 1px+3px): padding-block −1px de
+     cada lado para o conteúdo não vazar da altura fixa. */
+  padding-block: calc(var(--head-pad-y) - 1px);
+  color: #000;
+  background: #fff;
+  border: 2px solid #ffd400;
+  border-bottom: 4px solid #ffd400;
+  box-shadow: 0 0 0 2px #000;
+}
+
+body.high-contrast #turnIndicator {
+  color: #fff;
+  background: #000;
+  border: 2px solid #ffd400;
+  box-shadow: none;
+}
+
+body.high-contrast #turnIndicator:empty {
+  background: transparent;
+  border-color: transparent;
+}
+
+body.high-contrast #objectiveText {
+  color: #000;
+}
+
+body.high-contrast .board-nav {
+  /* Borda 2px: padding −1px compensa (filhos de 46/44px
+     cabem exatos na altura fixa, sem vazar ~1px). */
+  padding: calc(var(--nav-pad) - 1px);
+  background: #0d0d0d;
+  border: 2px solid #fff;
+  box-shadow: inset 0 3px 0 #ffd400;
+}
+
+body.high-contrast #btnPrevPosition,
+body.high-contrast #btnForwardPosition {
+  border: 2px solid #fff;
+}
+
+body.high-contrast .rating-inline {
+  background: #000;
+  border: 2px dashed #ffd400;
+}
+
+body.high-contrast .rating-label {
+  color: #fff;
+}
+
+body.high-contrast #ratingValue {
+  color: #ffd400;
+}
+
+body.high-contrast #ratingDelta {
+  color: #fff;
+  background: #000;
+  border: 2px solid #fff;
+}
+
+body.high-contrast #ratingDelta.delta-up,
+body.high-contrast .rating-inline.delta-up #ratingDelta {
+  color: #00e676;
+  background: #000;
+  border-color: #00e676;
+}
+
+body.high-contrast #ratingDelta.delta-down,
+body.high-contrast .rating-inline.delta-down #ratingDelta {
+  color: #ff8a80;
+  background: #000;
+  border-color: #ff8a80;
+}
+
+body.high-contrast #ratingDelta:empty {
+  background: transparent;
+  border-color: transparent;
+}
+
+body.high-contrast #btnHint {
+  color: #000;
+  background: #ffd400;
+  border: 2px dashed #000;
+  box-shadow: 0 0 0 2px #fff;
 }
 
 body.high-contrast .btn-primary,
@@ -1193,9 +1858,9 @@ body.high-contrast .mode-tabs button[aria-selected="true"] {
 body.high-contrast #boardWrap {
   background: #111;
   border: 2px solid #fff;
-  /* Borda 1px mais grossa de cada lado: padding 16→15px compensa,
-     para o #board continuar 640–720px também no alto contraste. */
-  padding: 15px;
+  /* Borda 1px mais grossa de cada lado: padding 12→11px compensa,
+     para o #board não mudar de tamanho no alto contraste. */
+  padding: 11px;
 }
 
 body.high-contrast #boardCaption {
@@ -1291,34 +1956,109 @@ body.high-contrast #boardCaption {
 /* ============================================================
    Telas menores — celular bônus, sem quebrar
    ============================================================ */
-/* Abaixo de 1046px não cabem lado a lado: padding 2×24 + lado 300
-   + gap 24 + coluna do tabuleiro 674 = 1046px. Empilha até 1045px. */
-@media (max-width: 1045px) {
-  .layout {
-    grid-template-columns: minmax(0, 754px);
-    gap: 20px;
+/* Abaixo de 1066px empilha: tabuleiro primeiro (é a ordem do
+   DOM, sem order), painel logo abaixo. A moldura continua
+   dimensionada pela altura para a primeira tela caber. */
+@media (max-width: 1065px) {
+  :root {
+    /* Empilhado: primeira tela com vez/objetivo, tabuleiro,
+       comandos e feedback; o painel vem depois, rolando.
+       Alturas normais fixas (as vars por dvh são do PC
+       compacto) e reserva honesta: topbar 48 + layout 16 +
+       head 56 + vãos 18 + nav 60 + feedback 144 + legenda
+       2 linhas 42 + folga 6 = 390px (a reserva antiga de
+       340px subestimava o chrome e ignorava a legenda). */
+    --h-topbar: 48px;
+    --h-head: 56px;
+    --h-nav: 60px;
+    --h-feedback: 144px;
+    --h-footer: 24px;
+    --col-gap: 6px;
+    --board-w: clamp(
+      320px,
+      min(754px, calc(100dvh - 390px), calc(100vw - 32px)),
+      754px
+    );
   }
 
-  /* Tabuleiro primeiro: o mecanismo continua visível ao abrir */
+  /* Sem teclado físico presumido no empilhado: a dica sai
+     (continua no tutorial/ajuda) em vez de furar a reserva. */
+  .keyboard-hint {
+    display: none;
+  }
+
+  .layout {
+    grid-template-columns: minmax(0, 754px);
+    gap: 16px;
+    padding: 8px 16px;
+  }
+
   .board-column {
-    order: -1;
+    justify-self: center;
+    width: min(var(--board-w), 100%);
+    min-width: 0;
   }
 
   .side-column {
-    width: min(754px, 100%);
-    margin: 0 auto;
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Faixa em que a topbar quebra em 2 linhas (marca + ações):
+   +54px de chrome na reserva do empilhado. */
+@media (min-width: 641px) and (max-width: 780px) {
+  :root {
+    --board-w: clamp(
+      320px,
+      min(754px, calc(100dvh - 444px), calc(100vw - 32px)),
+      754px
+    );
   }
 }
 
 @media (max-width: 640px) {
+  :root {
+    /* Celular: teto por altura também (testador) — a moldura
+       encolhe para head+tabuleiro+nav+feedback caberem na
+       primeira tela, com piso de 260px (abaixo disso rola,
+       em vez de virar miniatura intocável).
+       Chrome sem a moldura (medido no reteste): topbar 76 +
+       layout 8 (padding 4+4) + head 56 (real ~54,5, sem
+       wrap — ver .board-head abaixo) + vãos 3×4 + nav 112
+       (real ~111: 43 + vão 6 + rating 48 + padding/borda
+       14; alto contraste ~112) + feedback (var) + legenda
+       38 + folga 6 = 308px + feedback.
+       360×740 → moldura 299 (tabuleiro 281, casa 35,1);
+       390×844 → 370 pela largura (352/44, folga ~23px);
+       360×700 → 264 (246/30,8, acima do piso 260). */
+    --h-feedback: clamp(128px, 18dvh, 156px);
+    --col-gap: 4px;
+    --mobile-chrome: calc(296px + var(--h-feedback) + (var(--col-gap) * 3));
+    --board-w: clamp(
+      260px,
+      min(calc(100vw - 20px), calc(100dvh - var(--mobile-chrome))),
+      754px
+    );
+  }
+
   .topbar {
-    padding: 14px 16px 2px;
+    padding: 4px 10px 0;
+    gap: 4px 10px;
+  }
+
+  .brand {
+    gap: 9px;
   }
 
   .brand-mark {
-    width: 44px;
-    height: 44px;
-    font-size: 27px;
+    width: 28px;
+    height: 28px;
+    font-size: 18px;
+  }
+
+  .brand-text h1 {
+    font-size: 20px;
   }
 
   .tagline {
@@ -1329,12 +2069,157 @@ body.high-contrast #boardCaption {
     width: 100%;
   }
 
-  .rating {
-    margin-right: auto;
+  .topbar-actions button {
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: 13.5px;
+  }
+
+  /* O botão de ajuda é redondo: não estica junto */
+  #btnHelp {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
   }
 
   .layout {
-    padding: 12px 12px 4px;
+    padding: 4px 10px;
+    gap: 12px;
+  }
+
+  /* Vez e objetivo SEMPRE na mesma barra (sem wrap): com
+     wrap, em 360×700 o selo (~150) + vão 10 + basis 150 do
+     objetivo estouravam os ~255 internos, o objetivo caía
+     para linha própria e o head real ia a ~72–90px contra
+     56 reservados. Sem wrap, o objetivo encolhe ao lado do
+     selo (basis 90, min-width 0, clamp de 2 linhas) e o
+     head fica ~54,5px: objetivo 2×18,2 + padding/borda 18. */
+  .board-head {
+    flex-wrap: nowrap;
+    gap: 4px 10px;
+    height: auto;
+    min-height: 54px;
+    padding: 7px 10px;
+  }
+
+  /* Legenda menor no celular, ainda 2 linhas fixas (37,8px) */
+  #boardCaption {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+
+  #turnIndicator {
+    flex: 0 0 auto;
+    font-size: 14px;
+    padding: 5px 10px;
+  }
+
+  #objectiveText {
+    flex: 1 1 90px;
+    font-size: 13.5px;
+    text-align: left;
+  }
+
+  /* Navegação em duas linhas, sem estourar: voltar/avançar na
+     primeira, rating (mais largo) e dica na segunda.
+     height:auto é OBRIGATÓRIO (falha do testador): a regra
+     base fixa 60px e a grade tem ~111px — sem resetar, a 2ª
+     linha vazava ~52px sobre o feedback. */
+  .board-nav {
+    height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-areas:
+      "prev forward"
+      "rating hint";
+    gap: 6px;
+    padding: 6px;
+  }
+
+  #btnPrevPosition {
+    grid-area: prev;
+  }
+
+  #btnForwardPosition {
+    grid-area: forward;
+  }
+
+  #btnPrevPosition,
+  #btnForwardPosition,
+  #btnHint {
+    width: 100%;
+    min-height: 43px;
+    padding: 7px 6px;
+    font-size: 15px;
+  }
+
+  .rating-inline {
+    grid-area: rating;
+    min-height: 43px;
+    padding: 4px 8px;
+    gap: 1px 8px;
+  }
+
+  .rating-label {
+    flex-basis: 100%;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+  }
+
+  #ratingValue {
+    font-size: 25px;
+  }
+
+  #ratingDelta {
+    min-width: 3em;
+    font-size: 14.5px;
+    padding: 2px 7px;
+  }
+
+  #btnHint {
+    grid-area: hint;
+  }
+
+  .feedback {
+    padding: 9px 14px;
+    row-gap: 4px;
+  }
+
+  .solution-actions {
+    gap: 8px;
+    min-height: 42px;
+  }
+
+  .solution-actions button {
+    min-height: 42px;
+    padding: 8px;
+    font-size: 14px;
+  }
+
+  #message {
+    font-size: 18px;
+  }
+
+  #explanation {
+    font-size: 14.5px;
+  }
+
+  .panel {
+    padding: 14px 16px;
+  }
+
+  .mode-tabs button {
+    min-height: 44px;
+  }
+
+  /* HUD continua em 2 colunas, só mais enxuto */
+  .hud {
+    gap: 8px;
+  }
+
+  .hud-stat {
+    padding: 10px 12px;
   }
 
   #boardWrap {
@@ -1367,8 +2252,8 @@ body.high-contrast #boardCaption {
     font-size: 22px;
   }
 
-  .rating-label {
-    font-size: 12px;
+  #hudTimer {
+    font-size: 21px;
   }
 
   .tutorial-overlay {
@@ -1388,7 +2273,7 @@ body.high-contrast #boardCaption {
   }
 
   footer {
-    padding: 20px 16px 24px;
+    padding: 10px 16px 14px;
   }
 }
 
@@ -1421,7 +2306,7 @@ body.high-contrast #boardCaption {
         nesse jeito, não usar transform inline na peça).
    - .drag-source (opcional) na casa de origem: a peça que
      ficar lá vira fantasma (a .dragging, não).
-   - Entrada das peças: .entering no tabuleiro (opcional).
+   - Entrada das peças: .piece-enter na peça (nome do JS).
    - #promotionDialog é a div overlay com [hidden] do HTML
      atual (> .promotion-card > .promotion-choices >
      .promotion-choice); <dialog> continua aceito.
@@ -1730,10 +2615,9 @@ body:has(.dragging) {
 
 /* ---------- Painel e lista de lances ----------
    HTML real: section.panel.move-panel > h2.panel-subtitle +
-   ol.move-list.move-list, na coluna do tabuleiro. */
+   ol.move-list, no painel lateral (largura do painel; o
+   espaçamento vem do gap da .side-column). */
 .move-panel {
-  width: min(754px, 100%);
-  margin-top: 16px;
   padding: 14px 18px 16px;
 }
 
@@ -1793,73 +2677,6 @@ body:has(.dragging) {
   box-shadow: inset 3px 0 0 var(--brass-bright);
 }
 
-.move-list .move-number {
-  color: var(--muted);
-  text-align: right;
-}
-
-/* ---------- Ações da posição: dica / revelar / próxima ----------
-   HTML real: .board-actions com #btnHint/#btnReveal/#btnNext,
-   fileira da largura do tabuleiro. Cada botão com símbolo e
-   borda próprios: ? tracejado, ◎ duplo, → cheio de latão
-   (a ação principal) — nunca só cor. */
-.board-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  width: min(754px, 100%);
-  margin-top: 18px;
-}
-
-#btnHint,
-#btnReveal,
-#btnNext {
-  flex: 1 1 120px;
-  padding: 12px 14px;
-  font-size: 15.5px;
-}
-
-#btnHint {
-  border: 2px dashed var(--brass);
-}
-
-#btnHint::before {
-  content: "? ";
-  font-weight: 900;
-  color: var(--brass-bright);
-}
-
-#btnReveal {
-  border: 3px double var(--line);
-}
-
-#btnReveal::before {
-  content: "◎ ";
-  font-weight: 900;
-  color: var(--brass-bright);
-}
-
-#btnNext {
-  color: #221a08;
-  background: linear-gradient(165deg, var(--brass-bright), var(--brass) 55%, #b18e47);
-  border-color: var(--brass-deep);
-  box-shadow: 0 6px 18px rgba(201, 164, 92, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-
-#btnNext::after {
-  content: " →";
-  font-weight: 900;
-}
-
-#btnNext:hover {
-  border-color: var(--brass-bright);
-  box-shadow: 0 8px 22px rgba(201, 164, 92, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-}
-
-#btnHint:disabled::before,
-#btnReveal:disabled::before {
-  color: inherit;
-}
 
 /* ---------- Promoção ----------
    HTML real: div#promotionDialog[hidden] > .promotion-card >
@@ -1921,8 +2738,7 @@ dialog#promotionDialog::backdrop {
   backdrop-filter: blur(2px);
 }
 
-#promotionDialog h2,
-#promotionDialog .promotion-title {
+#promotionDialog h2 {
   margin: 0 0 16px;
   font-family: var(--font-display);
   font-size: 23px;
@@ -2092,11 +2908,6 @@ body.high-contrast .move-list .current {
   box-shadow: inset 4px 0 0 #ffd400;
 }
 
-body.high-contrast #btnHint {
-  border-color: #ffd400;
-}
-
-body.high-contrast #btnHint::before,
 body.high-contrast #btnReveal::before {
   color: #ffd400;
 }
@@ -2176,6 +2987,37 @@ body.high-contrast .promotion-choice:focus-visible {
   .piece-label {
     border: 2px solid CanvasText;
   }
+
+  .board-head,
+  .board-nav,
+  .feedback {
+    border: 2px solid CanvasText;
+  }
+
+  /* Borda 2px compensada no padding: nada vaza das alturas
+     fixas do head/nav (mesma conta do alto contraste). */
+  .board-head {
+    padding-block: calc(var(--head-pad-y) - 1px);
+  }
+
+  .board-nav {
+    padding: calc(var(--nav-pad) - 1px);
+  }
+
+  .feedback {
+    border-left: 5px solid CanvasText;
+  }
+
+  #turnIndicator,
+  .rating-inline,
+  #ratingDelta {
+    border: 2px solid CanvasText;
+  }
+
+  #turnIndicator:empty,
+  #ratingDelta:empty {
+    border-color: transparent;
+  }
 }
 
 /* Celular (bônus): nada quebra em tela estreita */
@@ -2194,16 +3036,8 @@ body.high-contrast .promotion-choice:focus-visible {
     padding: 12px 14px 14px;
   }
 
-  .board-actions {
-    margin-top: 14px;
-  }
-
-  #btnHint,
-  #btnReveal,
   #btnNext {
-    flex-basis: 96px;
-    padding: 11px 10px;
-    font-size: 14.5px;
+    font-size: 15.5px;
   }
 
   .promotion-choices {

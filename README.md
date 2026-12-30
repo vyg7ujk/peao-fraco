@@ -6,7 +6,16 @@ Treino de táticas de xadrez direto no navegador: nada de só apontar onde a pos
 
 ▶️ **Jogar:** https://vyg7ujk.github.io/peao-fraco/
 
-> O link já está publicado. Esta reforma — “faça o lance” no lugar de só clicar na peça fraca — entra no ar depois do ok final do Daniel.
+> O link já está publicado. Esta reforma — “faça o lance” no lugar de só clicar na peça fraca, com o layout de página de puzzles descrito abaixo — entra no ar depois do ok final do Daniel.
+
+## A tela
+
+Layout estilo página de puzzles, com identidade própria: barra superior simples, tabuleiro grande à esquerda e painel lateral à direita.
+
+- **Em cima do tabuleiro:** de quem é a vez e o objetivo da posição.
+- **Embaixo do tabuleiro, nesta ordem:** os botões de voltar/avançar entre posições, o rating local (provisório) e quanto ganhou/perdeu nele, e o botão de dica.
+- **Embaixo disso:** a dica e a solução — a mensagem/explicação e o revelar.
+- **Painel lateral direito:** o modo Diário/Ciclo, o progresso, o tempo, os lances, o resultado e as conquistas.
 
 ## Como jogar
 
@@ -149,6 +158,7 @@ Pull requests são bem-vindos, mas para mudanças grandes abra uma issue antes �
 - **Posições autorais**, criadas para este jogo a partir de templates paramétricos próprios (`tools/generate-positions.py`) e **validadas por código** (`tools/validate-positions.mjs`): nenhum dataset, livro ou banco de puzzles de terceiros — nem posições, nem textos, nem nomes.
 - **Peças SVG desenhadas em código**, feitas para este projeto — nenhum pacote de peças de terceiros.
 - O método é **inspirado** na repetição de táticas em ciclos, uma técnica de treino conhecida — sem copiar livro, curso nem puzzles de terceiros.
+- O layout segue o formato genérico de uma página de puzzles (tabuleiro grande à esquerda, painel lateral à direita), com identidade própria — sem copiar marca, logo, peças, cores nem textos de terceiros.
 
 ## Licença
 

@@ -18,10 +18,6 @@
     </div>
 
     <div class="topbar-actions">
-      <div class="rating" title="Rating local provisório, calculado só neste aparelho">
-        <span class="rating-label">Rating local (provisório):</span>
-        <span id="ratingValue">—</span>
-      </div>
       <button id="btnSound" type="button" aria-label="Ligar ou desligar o som" title="Som">Som</button>
       <button id="btnYouAreThis" type="button" aria-pressed="false" title="Marca as suas peças com o selo VOCÊ e moldura tracejada">EU SOU ESSE</button>
       <button id="btnContrast" type="button" aria-pressed="false" title="Alto contraste: casas preto e branco com padrão e letra nas peças">Contraste alto</button>
@@ -30,7 +26,57 @@
   </header>
 
   <main class="layout">
-    <div class="side-column">
+    <section class="board-column" aria-label="Tabuleiro — faça o lance">
+      <div class="board-head" aria-live="polite">
+        <span id="turnIndicator">Vez das brancas</span>
+        <span id="objectiveText">Objetivo: dê mate em 1</span>
+      </div>
+
+      <div id="boardWrap">
+        <div id="board" role="grid" aria-label="Tabuleiro de xadrez: faça o lance tático — selecione uma peça e escolha a casa de destino"></div>
+        <p id="boardCaption"></p>
+      </div>
+
+      <div id="promotionDialog" class="promotion-dialog" role="dialog" aria-modal="true" aria-labelledby="promotionTitle" hidden>
+        <div class="promotion-card">
+          <h2 id="promotionTitle">Promover o peão a…</h2>
+          <div class="promotion-choices">
+            <button type="button" class="promotion-choice" data-piece="q" aria-label="Promover a dama"><span aria-hidden="true">♕</span> Dama</button>
+            <button type="button" class="promotion-choice" data-piece="r" aria-label="Promover a torre"><span aria-hidden="true">♖</span> Torre</button>
+            <button type="button" class="promotion-choice" data-piece="b" aria-label="Promover a bispo"><span aria-hidden="true">♗</span> Bispo</button>
+            <button type="button" class="promotion-choice" data-piece="n" aria-label="Promover a cavalo"><span aria-hidden="true">♘</span> Cavalo</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="board-nav">
+        <button id="btnPrevPosition" type="button" title="Voltar para a posição anterior do conjunto (revisão, sem valer rating)">◀ Voltar</button>
+        <button id="btnForwardPosition" type="button" title="Avançar para a próxima posição já visitada">Avançar ▶</button>
+        <div class="rating-inline" title="Rating local provisório, calculado só neste aparelho">
+          <span class="rating-label">Rating</span>
+          <span id="ratingValue">—</span>
+          <span id="ratingDelta" title="Quanto o rating ganhou ou perdeu na última posição de estreia">—</span>
+        </div>
+        <button id="btnHint" type="button" title="Mostra uma dica sobre o lance certo; a dica de nível 2 custa o limpa da posição">Dica</button>
+      </div>
+
+      <div class="feedback">
+        <p id="message" aria-live="polite"></p>
+        <p id="explanation"></p>
+        <div class="solution-actions">
+          <button id="btnReveal" type="button" title="Mostra a solução completa da posição; depois, use Próxima posição para avançar">Revelar solução</button>
+          <button id="btnNext" type="button" class="btn-primary" title="Avançar depois de revelar a solução; ao resolver, o jogo avança sozinho" hidden disabled>Próxima posição</button>
+        </div>
+      </div>
+
+      <p class="keyboard-hint">
+        <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> movem o cursor ·
+        <kbd>Enter</kbd> ou <kbd>Espaço</kbd> seleciona a peça / confirma a casa ·
+        <kbd>Esc</kbd> cancela a seleção · ou clique e arraste a peça
+      </p>
+    </section>
+
+    <aside class="side-column" aria-label="Painel do puzzle">
       <nav class="mode-tabs" aria-label="Modo de jogo">
         <button id="tabDaily" type="button" class="active" aria-selected="true">Diário</button>
         <button id="tabCycle" type="button" aria-selected="false">Ciclo</button>
@@ -38,7 +84,7 @@
 
       <section id="panelDaily" class="panel active" aria-label="Desafio diário">
         <h2>Desafio do dia</h2>
-        <p class="panel-lead">10 posições táticas do dia. Em cada uma, faça o lance certo no tabuleiro — algumas táticas continuam depois da resposta do adversário. Sem teto de tempo: o cronômetro só conta quanto você levou. Lance legal errado mostra a explicação, marca a falha e deixa tentar de novo na mesma posição — não encerra. Ao fechar a tática, o jogo celebra rapidinho e avança sozinho para a próxima posição, sem botão de continuar; o botão <strong>Próxima posição</strong> só aparece depois de você revelar a solução. No fim das 10, aparece o resultado.</p>
+        <p class="panel-lead">10 posições táticas. Faça o lance certo — algumas continuam após a resposta do adversário. Resolveu, avança sozinho.</p>
         <p id="dailyDate" class="panel-lead"></p>
         <label class="field-label" for="dailyArchive">Dias anteriores</label>
         <select id="dailyArchive"></select>
@@ -48,7 +94,7 @@
 
       <section id="panelCycle" class="panel" aria-label="Modo ciclo" hidden>
         <h2>Ciclo</h2>
-        <p id="cycleInfo" class="panel-lead">As mesmas 30 posições táticas repetidas em ciclos cada vez mais rápidos: faça o lance certo em cada uma, em ordem embaralhada a cada ciclo — decorar a sequência não ajuda. Se fizer um lance legal errado, você vê a explicação, a posição fica marcada como falha e pode tentar de novo — não encerra ali. Ao fechar a tática, o jogo celebra rapidinho e avança sozinho para a próxima posição, sem botão de continuar; o botão <strong>Próxima posição</strong> só aparece depois de você revelar a solução. No fim do ciclo, aparece o resultado. O objetivo é reconhecer o padrão e jogar mais rápido a cada volta.</p>
+        <p id="cycleInfo" class="panel-lead">As mesmas 30 posições em ciclos cada vez mais rápidos. Resolveu, avança sozinho; recorde só com 27/30 limpas.</p>
         <button id="btnStartCycle" type="button" class="btn-primary">Começar o ciclo</button>
         <canvas id="cycleChart" width="520" height="160" aria-label="Gráfico do seu desempenho no ciclo"></canvas>
         <h3 class="panel-subtitle">Histórico</h3>
@@ -78,39 +124,6 @@
         </div>
       </aside>
 
-      <section id="achievements" class="panel" aria-label="Conquistas">
-        <h2>Conquistas</h2>
-        <ul id="achievementList" class="achievement-list"></ul>
-      </section>
-    </div>
-
-    <section class="board-column" aria-label="Tabuleiro — faça o lance">
-      <div id="boardWrap">
-        <div id="board" role="grid" aria-label="Tabuleiro de xadrez: faça o lance tático — selecione uma peça e escolha a casa de destino"></div>
-        <p id="boardCaption"></p>
-      </div>
-
-      <div id="promotionDialog" class="promotion-dialog" role="dialog" aria-modal="true" aria-labelledby="promotionTitle" hidden>
-        <div class="promotion-card">
-          <h2 id="promotionTitle">Promover o peão a…</h2>
-          <div class="promotion-choices">
-            <button type="button" class="promotion-choice" data-piece="q" aria-label="Promover a dama"><span aria-hidden="true">♕</span> Dama</button>
-            <button type="button" class="promotion-choice" data-piece="r" aria-label="Promover a torre"><span aria-hidden="true">♖</span> Torre</button>
-            <button type="button" class="promotion-choice" data-piece="b" aria-label="Promover a bispo"><span aria-hidden="true">♗</span> Bispo</button>
-            <button type="button" class="promotion-choice" data-piece="n" aria-label="Promover a cavalo"><span aria-hidden="true">♘</span> Cavalo</button>
-          </div>
-        </div>
-      </div>
-
-      <p id="message" aria-live="polite"></p>
-      <p id="explanation"></p>
-
-      <div class="board-actions" aria-label="Ações da posição">
-        <button id="btnHint" type="button" title="Mostra uma dica sobre o lance certo; a dica de nível 2 custa o limpa da posição">Dica</button>
-        <button id="btnReveal" type="button" title="Mostra a solução completa da posição; depois, use Próxima posição para avançar">Revelar solução</button>
-        <button id="btnNext" type="button" class="btn-primary" title="Avançar depois de revelar a solução; ao resolver, o jogo avança sozinho" hidden disabled>Próxima posição</button>
-      </div>
-
       <section class="panel move-panel" aria-label="Lances feitos nesta posição">
         <h2 class="panel-subtitle">Lances</h2>
         <ol id="moveList" class="move-list" aria-label="Lances feitos" aria-live="polite"></ol>
@@ -125,12 +138,11 @@
         </div>
       </section>
 
-      <p class="keyboard-hint">
-        <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> movem o cursor ·
-        <kbd>Enter</kbd> ou <kbd>Espaço</kbd> seleciona a peça / confirma a casa ·
-        <kbd>Esc</kbd> cancela a seleção · ou clique e arraste a peça
-      </p>
-    </section>
+      <section id="achievements" class="panel" aria-label="Conquistas">
+        <h2>Conquistas</h2>
+        <ul id="achievementList" class="achievement-list"></ul>
+      </section>
+    </aside>
   </main>
 
   <footer>

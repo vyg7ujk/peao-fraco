@@ -32,6 +32,15 @@ O esqueleto que a reforma mantém, já nas regras decididas pelo comandante:
 - **EU SOU ESSE** (selo “VOCÊ” + moldura) e **alto contraste** em botões separados (§12).
 - **Banco atual: 59 posições autorais validadas** (`pf2-001`…`pf2-059`), geradas por `tools/generate-positions.py` — nenhuma posição, texto ou nome de terceiros (§3, §13).
 
+### Layout — página de puzzles
+
+Layout estilo página de puzzles, com identidade própria: barra superior simples, tabuleiro grande à esquerda e painel lateral à direita. A disposição é exatamente esta:
+
+- **Em cima do tabuleiro:** de quem é a vez e o objetivo da posição.
+- **Embaixo do tabuleiro, nesta ordem:** os botões de voltar/avançar entre posições, o rating local (provisório) e quanto ganhou/perdeu nele, e o botão de dica.
+- **Embaixo disso:** a dica e a solução — a mensagem/explicação e o revelar.
+- **Painel lateral direito:** o modo Diário/Ciclo, o progresso, o tempo, os lances, o resultado e as conquistas.
+
 O jogo já está publicado em https://vyg7ujk.github.io/peao-fraco/ — esta reforma só entra no ar depois do ok final do Daniel. Até lá, o link pode mostrar a versão anterior.
 
 ## 1. Conceito em 3 linhas
@@ -317,6 +326,7 @@ Não é polimento: é **critério de aceite**. Se um item falhar, a reforma não
 
 - **Posições 100% autorais**: 59 posições geradas por templates paramétricos próprios (`tools/generate-positions.py`) e validadas por código (`tools/validate-positions.mjs`) antes de entrar no banco. Nenhuma posição, texto ou nome copiado de livro, curso, site ou banco de puzzles de terceiros — o jogo e a divulgação usam só os nossos nomes: **“Diário”**, **“Ciclo”**, **“rating local”** e **“Faça o lance”**.
 - Repetir um conjunto de táticas em ciclos e ter rating de puzzles são conceitos gerais de treino; a implementação, as posições e os textos são deste projeto.
+- O layout segue o formato genérico de uma página de puzzles (tabuleiro grande à esquerda, painel lateral à direita, §0), com identidade própria — sem copiar marca, logo, peças, cores nem textos de terceiros.
 - **Peças SVG desenhadas em código**, próprias do projeto; sons sintetizados via WebAudio.
 - Elo é matemática pública; a fórmula da §7 é a clássica, sem marca de ninguém.
 - Banco externo futuro só entra com licença livre de verdade **e** passando pelo mesmo validador e revisão — licença livre não dispensa revisão (§14).
@@ -347,6 +357,12 @@ Expansão só depois da reforma provada e com o ok do Daniel.
 ## 15. O que o revisor deve conferir
 
 Checklist da reforma — item reprovado volta para o especialista dono do arquivo (mapa em `docs/ESPECIALISTAS.md`):
+
+**Layout — página de puzzles**
+- [ ] Barra superior simples, tabuleiro grande à esquerda e painel lateral à direita, com identidade própria.
+- [ ] Em cima do tabuleiro: de quem é a vez e o objetivo da posição.
+- [ ] Embaixo do tabuleiro, nesta ordem: botões de voltar/avançar entre posições, o rating local (provisório) e quanto ganhou/perdeu nele, e o botão de dica; embaixo disso, a dica e a solução (mensagem/explicação + revelar).
+- [ ] Painel lateral direito: modo Diário/Ciclo, progresso, tempo, lances, resultado e conquistas.
 
 **Mecânica de fazer o lance**
 - [ ] Selecionar peça própria mostra casas legais (destino ≠ captura por forma); clique-clique e arrastar-e-soltar fazem o mesmo lance.
